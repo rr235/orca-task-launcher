@@ -608,3 +608,124 @@ test('Request a feature opens the feature request form', async () => {
   )
   await view.unmount()
 })
+
+// Issues whose fields share no words, so each search below has one answer.
+const LOGIN: Issue = { ...ISSUE, number: 10, title: 'Fix the login redirect', labels: ['frontend'], assignees: ['octocat'] }
+const DOCS: Issue = { ...BACKLOG, number: 20, title: 'Write the API docs', labels: ['backend'] }
+const SEARCHABLE: IssueList = {
+  ...READY,
+  issues: [LOGIN, DOCS],
+  sessions: {
+    20: { ...SESSION, worktreeId: 'repo::/w/issue-20', name: 'issue-20-write-the-api', branch: 'feature/api-reference', path: '/w/issue-20', agents: [{ ...SESSION.agents[0]!, title: 'Draft reference pages' }] }
+  }
+}
+const SEARCH_BOARDS: BoardFields = { ...BOARDS, values: { 10: { Size: 'XL', Priority: 'Urgent' }, 20: { Size: 'S' } } }
+const shownIssues = (view: TestPanel) => view.findAll({ type: 'IconButton', label: /^Start #/ }).map((e) => String(e.props.label))
+const cardsOf = (view: TestPanel) => [...shownIssues(view), ...(view.find({ text: 'issue-20-write-the-api' }) ? ['session #20'] : [])]
+const searchFor = (view: TestPanel, text: string) => view.type({ label: 'Search issues' }, text, { replace: true })
+
+test('Clear is always there, enabled only while the search holds text, and empties it for the next search', async () => {
+  const view = await open({ host: host(SEARCHABLE, SEARCHABLE, SEARCH_BOARDS).host })
+  const clearEnabled = () => !view.find({ label: 'Clear search' })?.props.disabled
+  assert.ok(view.find({ label: 'Search issues' }))
+  assert.ok(view.find({ label: 'Clear search' }))
+  assert.equal(clearEnabled(), false)
+  await searchFor(view, 'login')
+  assert.equal(clearEnabled(), true)
+  await view.press({ label: 'Clear search' })
+  assert.equal(view.valueOf({ label: 'Search issues' }), '')
+  assert.equal(clearEnabled(), false)
+  // Spaces alone are no search, but they are text Clear can remove.
+  await searchFor(view, '  ')
+  assert.equal(clearEnabled(), true)
+  assert.deepEqual(cardsOf(view), ['Start #10', 'session #20'])
+  await searchFor(view, 'docs')
+  assert.equal(view.valueOf({ label: 'Search issues' }), 'docs')
+  assert.deepEqual(cardsOf(view), ['session #20'])
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  // Without issues there is no list, and no search either.
+  await view.unmount()
+  const empty = await open({ host: host({ ...READY, issues: [] }).host })
+  assert.equal(empty.find({ label: 'Search issues' }), null)
+  await empty.unmount()
+})
+
+test('the search matches every word, in any case, in what the cards show', async () => {
+  const view = await open({ host: host(SEARCHABLE, SEARCHABLE, SEARCH_BOARDS).host })
+  const only = async (text: string, expected: string[]) => {
+    await searchFor(view, text)
+    assert.deepEqual(cardsOf(view), expected, text)
+  }
+  await only('LOGIN', ['Start #10'])
+  await only('  fix   redirect ', ['Start #10'])
+  // Every word must match, though not in the same field.
+  await only('fix frontend', ['Start #10'])
+  await only('fix docs', [])
+  assert.ok(view.find({ text: 'No issues match this search.' }))
+  await only('#20', ['session #20'])
+  // A number names one issue: #1 is neither #10 nor #20, while a bare 1 is part of #10.
+  await only('#1', [])
+  await only('1', ['Start #10'])
+  // The shown Size pill, and the session's agent, worktree and branch.
+  await only('xl', ['Start #10'])
+  await only('reference', ['session #20'])
+  await only('api-reference draft', ['session #20'])
+  await only('issue-20', ['session #20'])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('the search skips what the cards do not show, and narrows the filtered list', async () => {
+  const view = await open({ host: host(SEARCHABLE, SEARCHABLE, SEARCH_BOARDS).host })
+  // Priority is not shown, so its value is not searched; shown, it is.
+  await searchFor(view, 'urgent')
+  assert.deepEqual(cardsOf(view), [])
+  await view.press(arrow('Display fields'))
+  await view.toggle({ label: 'Priority' })
+  assert.deepEqual(cardsOf(view), ['Start #10'])
+  // Hidden labels are not searched either.
+  await searchFor(view, 'backend')
+  assert.deepEqual(cardsOf(view), ['session #20'])
+  await view.toggle({ label: 'Labels' })
+  assert.deepEqual(cardsOf(view), [])
+  // The search applies on top of the filters.
+  await searchFor(view, 'the')
+  assert.deepEqual(cardsOf(view), ['Start #10', 'session #20'])
+  await view.press(arrow('Filter'))
+  await view.select({ label: 'Assignee' }, '*me')
+  assert.deepEqual(cardsOf(view), ['Start #10'])
+  await searchFor(view, 'docs')
+  assert.ok(view.find({ text: 'No issues match this search and these filters.' }))
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  await view.unmount()
+})
+
+test('another project starts with an empty search', async () => {
+  const other = { id: 'github:acme/api', repo: 'acme/api', name: 'Api' }
+  let project: ProjectRef = PROJECT
+  const view = await open({
+    host: worker({
+      'project.active': () => at(project),
+      'issues.load': () => (project === PROJECT ? SEARCHABLE : { ...SEARCHABLE, project: other }),
+      'boardFields.load': () => SEARCH_BOARDS
+    })
+  })
+  await searchFor(view, 'login')
+  assert.deepEqual(cardsOf(view), ['Start #10'])
+  project = other
+  await view.emit('workspace.changed', { context: null })
+  assert.equal(view.valueOf({ label: 'Search issues' }), '')
+  assert.deepEqual(cardsOf(view), ['Start #10', 'session #20'])
+  await view.unmount()
+})
+
+test('search words are the lowercase words of the query', () => {
+  assert.deepEqual(panel.searchWords('  Fix\tLOGIN  redirect '), ['fix', 'login', 'redirect'])
+  assert.deepEqual(panel.searchWords('   '), [])
+  const text = panel.searchText(LOGIN, { Size: 'XL', Priority: 'Urgent' }, ['Size'], false)
+  assert.equal(text, '#10\nfix the login redirect\nxl')
+  assert.equal(panel.matchesSearch(LOGIN, text, ['#10', 'xl']), true)
+  assert.equal(panel.matchesSearch({ ...LOGIN, number: 100 }, '#100\nfix', ['#10']), false)
+})

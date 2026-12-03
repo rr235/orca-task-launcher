@@ -1,5 +1,5 @@
 // The Task Launcher panel: the prompt template of the focused workspace's project, which fields each
-// issue card shows, filters, and the project's open issues, each with Start. No build step: Orca
+// issue card shows, filters, a search, and the project's open issues, each with Start. No build step: Orca
 // strips the types and compiles the JSX when it loads. Template edits save to the plugin's storage
 // after a pause, where Start and the hook read them.
 import {
@@ -14,6 +14,7 @@ import {
   env,
   IconButton,
   Image,
+  Input,
   Link,
   List,
   ListItem,
@@ -63,6 +64,9 @@ const cache = atom<Record<string, CachedList>>('issueLists', {}, { persist: 'plu
 const lastProjectId = atom<string | null>('lastProjectId', null, { persist: 'plugin' })
 const display = atom<Display>('display', { labels: true, fields: ['Size'] }, { persist: 'plugin' })
 const filters = atom<Filters>('filters', NO_FILTERS, { persist: 'plugin', version: 2, migrate: () => NO_FILTERS })
+// The search above the issue list. Not persisted, and cleared on a project switch: a reopened panel
+// or another project starts with the whole list.
+const search = atom('')
 const sections = atom<Sections>('sections', { template: true, display: false, filter: false }, { persist: 'plugin' })
 const issueList = atom<IssueList | null>(null)
 // The shown project's GitHub project board fields: they fill in after the issues and never block them.
@@ -114,6 +118,7 @@ function showProject(project: ProjectRef | null): void {
   if (project && shown?.kind === 'ready' && shown.project.id === project.id && shown.project.repo === project.repo) {
     return
   }
+  set(search, '')
   const cached = project ? read(cache)[project.id] : undefined
   const usable = Boolean(project && cached?.list.project.repo === project.repo)
   set(issueList, usable ? cached!.list : null)
@@ -375,6 +380,31 @@ function matches(issue: Issue, values: Record<string, string>, f: Filters, viewe
     (f.milestone === ANY || (issue.milestone === null ? NONE : `=${issue.milestone}`) === f.milestone) &&
     (f.type === ANY || issue.type === f.type.slice(1))
   )
+}
+
+/**
+ * What the issue's card shows, as one lowercase text to search: its number and title, its labels when
+ * shown, its shown board fields, and its session's agents, worktree and branch. Lines keep one
+ * field's end from joining the next one's start.
+ */
+export function searchText(issue: Issue, values: Record<string, string>, shown: string[], labels: boolean, session?: Session): string {
+  return [
+    `#${issue.number}`,
+    issue.title,
+    ...(labels ? issue.labels : []),
+    ...shown.flatMap((field) => (values[field] ? [values[field]] : [])),
+    ...(session ? [...(session.agents ?? []).map((agent) => agent.title), session.name, session.branch ?? ''] : [])
+  ]
+    .join('\n')
+    .toLowerCase()
+}
+
+/** The search's words, lowercase; an issue matches when its text contains every one of them. */
+export const searchWords = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean)
+
+/** Whether the issue's text holds every word. `#<number>` names one issue, so #10 does not find #100. */
+export function matchesSearch(issue: Issue, text: string, words: string[]): boolean {
+  return words.every((word) => (/^#\d+$/.test(word) ? word === `#${issue.number}` : text.includes(word)))
 }
 
 type Option = { value: string; label: string }
@@ -707,6 +737,32 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
   )
 }
 
+// Plenty for words to search, and far below the text length Orca accepts for an Input's value.
+const SEARCH_MAX_LENGTH = 200
+
+/** The search above the issue list: the field, then a button that clears it, disabled while it is empty. */
+function SearchField() {
+  const query = read(search)
+  return (
+    <Box direction="row" align="center" gap="xs" minWidth={0}>
+      <Box grow minWidth={0}>
+        <Input
+          label="Search issues"
+          labelHidden
+          placeholder="Search issues"
+          maxLength={SEARCH_MAX_LENGTH}
+          value={query}
+          onChange={(value) => set(search, value)}
+        />
+      </Box>
+      <Box shrink={false}>
+        {/* Orca has no way to move focus, so after Clear the keyboard focus leaves the field. */}
+        <IconButton icon="close" label="Clear search" size="xs" variant="ghost" disabled={!query} onPress={() => set(search, '')} />
+      </Box>
+    </Box>
+  )
+}
+
 // Pinned below the scrolling content in every state, a failed load included.
 function Feedback() {
   return (
@@ -774,8 +830,16 @@ function PanelBody() {
   const board = read(boards)
   const f = activeFilters(board)
   const applied = (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => f[k] !== ANY).length
-  const visible = issues.filter((issue) => matches(issue, valuesOf(board, issue), f, current.viewer))
   const shown = board.fields.filter((field) => read(display).fields.includes(field))
+  const words = searchWords(read(search))
+  const labels = read(display).labels
+  const visible = issues.filter((issue) => {
+    const values = valuesOf(board, issue)
+    return (
+      matches(issue, values, f, current.viewer) &&
+      (words.length === 0 || matchesSearch(issue, searchText(issue, values, shown, labels, current.sessions[issue.number]), words))
+    )
+  })
   const open = read(sections)
   const toggle = (key: keyof Sections) => () => update(sections, (s) => ({ ...s, [key]: !s[key] }))
   return (
@@ -836,15 +900,16 @@ function PanelBody() {
       ) : null}
       {issues.length === 0 ? (
         <EmptyState title="No open issues" description={`${project.repo} has no open issues.`} icon="check" />
-      ) : visible.length === 0 ? (
-        <Text size="sm" muted>
-          No issues match these filters.
-        </Text>
       ) : (
         <Stack gap="xs">
-          {visible.map((issue) => (
-            <IssueCard project={project} issue={issue} shown={shown} />
-          ))}
+          <SearchField />
+          {visible.length === 0 ? (
+            <Text size="sm" muted>
+              {words.length ? (applied ? 'No issues match this search and these filters.' : 'No issues match this search.') : 'No issues match these filters.'}
+            </Text>
+          ) : (
+            visible.map((issue) => <IssueCard project={project} issue={issue} shown={shown} />)
+          )}
         </Stack>
       )}
     </Stack>
