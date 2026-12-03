@@ -9,10 +9,16 @@ import {
   BOARDS_QUERY,
   loadErrorMessage,
   createArgs,
+  fetchPages,
+  fitBoards,
+  fitList,
+  graphqlArgs,
   ISSUES_QUERY,
   parseBoards,
   parseRepoIssues,
-  sessionsFor
+  sessionsFor,
+  shareInFlight,
+  type Pages
 } from './issues'
 import { run } from './cli'
 import { focusTab } from './focus'
@@ -41,10 +47,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { project, psJson, listJson }
   }
 
-  const graphql = (repo: string, query: string) => {
-    const [owner, name] = repo.split('/')
-    return run('gh', ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${query}`])
-  }
+  // Every page of a paged query of the repo's issues. A reload while the same query still pages,
+  // such as from a workspace event or a Start, waits for that load instead of starting another.
+  const QUERIES = { issues: ISSUES_QUERY, boards: BOARDS_QUERY } as const
+  const loadPages = shareInFlight(async (key: string): Promise<Pages> => {
+    const [kind, repo] = key.split(' ') as [keyof typeof QUERIES, string]
+    const loaded = await fetchPages((cursor) => run('gh', graphqlArgs(repo, QUERIES[kind], cursor)))
+    if (loaded.truncated) {
+      log(`${kind}: ${repo} has more open issues than the ${loaded.pages.length} pages loaded; the oldest are left out`)
+    }
+    return loaded
+  })
+  const graphqlPages = (repo: string, kind: keyof typeof QUERIES): Promise<Pages> => loadPages(`${kind} ${repo}`)
   const orcaFailed = (error: unknown): IssueList => {
     log(`issues.load: orca failed: ${(error as Error).message}`)
     return { kind: 'error', message: loadErrorMessage(error as Error, 'orca') }
@@ -65,29 +79,41 @@ export default function activate(orca: OrcaWorkerApi): void {
       return { kind: 'no-project' }
     }
     // The issues query needs only the repo, so it runs while the worktree reads finish.
-    const issuesJson = graphql(project.repo, ISSUES_QUERY)
-    issuesJson.catch(() => undefined)
+    const issuesPages = graphqlPages(project.repo, 'issues')
+    issuesPages.catch(() => undefined)
     let psJson: string, listJson: string
     try {
       ;[psJson, listJson] = await worktrees
     } catch (error) {
       return orcaFailed(error)
     }
-    let loaded: ReturnType<typeof parseRepoIssues>
+    let loaded: ReturnType<typeof parseRepoIssues> & { truncated: boolean }
     try {
-      loaded = parseRepoIssues(await issuesJson)
+      const { pages, truncated } = await issuesPages
+      loaded = { ...parseRepoIssues(pages), truncated }
     } catch (error) {
       log(`issues.load: gh failed: ${(error as Error).message}`)
       return { kind: 'error', message: loadErrorMessage(error as Error, 'gh') }
     }
-    return { kind: 'ready', project, issues: loaded.issues, sessions: sessionsFor(project.id, listJson, psJson), viewer: loaded.viewer }
+    const list = fitList({
+      kind: 'ready' as const,
+      project,
+      issues: loaded.issues,
+      sessions: sessionsFor(project.id, listJson, psJson),
+      viewer: loaded.viewer,
+      truncated: loaded.truncated
+    })
+    if (list.issues.length < loaded.issues.length) {
+      log(`issues.load: ${project.repo}: ${list.issues.length} of ${loaded.issues.length} issues fit in one answer`)
+    }
+    return list
   }
 
   /** The repo's project board fields. Boards are optional: without the read:project scope or any
    *  boards this rejects, and the panel keeps the list as it is. */
   async function loadBoardFields({ repo }: { repo: string }): Promise<BoardFields> {
     try {
-      return parseBoards(await graphql(repo, BOARDS_QUERY))
+      return fitBoards(parseBoards((await graphqlPages(repo, 'boards')).pages))
     } catch (error) {
       log(`boardFields.load: no board fields: ${(error as Error).message}`)
       throw new Error('Could not load the board fields.')

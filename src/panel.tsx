@@ -42,6 +42,14 @@ import { TEMPLATES_KEY, type AgentSession, type BoardFields, type Issue, type Is
 import { readTemplates } from './rewrite'
 
 const SAVE_DELAY_MS = 600
+// Orca refuses a panel drawn with more than 5,000 elements, and an issue card takes a few dozen, so
+// the list shows this many cards at a time while the filters run over every loaded issue.
+export const CARDS_PER_PAGE = 100
+// Orca draws a Select of at most 500 options.
+export const MAX_OPTIONS = 500
+// Issues kept per project in the persisted cache, which Orca caps at 256 KiB for all projects
+// together: enough for the first screen while the full list loads.
+export const CACHED_ISSUES = 100
 // Actual GitHub values are encoded separately from the filter controls.
 const ANY = '*any'
 const NONE = '*none'
@@ -65,6 +73,8 @@ const display = atom<Display>('display', { labels: true, fields: ['Size'] }, { p
 const filters = atom<Filters>('filters', NO_FILTERS, { persist: 'plugin', version: 2, migrate: () => NO_FILTERS })
 const sections = atom<Sections>('sections', { template: true, display: false, filter: false }, { persist: 'plugin' })
 const issueList = atom<IssueList | null>(null)
+// The page of matching cards shown, from 0: back to the first when the filters or the project change.
+const cardPage = atom(0)
 // The shown project's GitHub project board fields: they fill in after the issues and never block them.
 const boards = atom<BoardFields>(NO_BOARDS)
 const panelError = atom<string | null>(null)
@@ -114,10 +124,19 @@ function showProject(project: ProjectRef | null): void {
   if (project && shown?.kind === 'ready' && shown.project.id === project.id && shown.project.repo === project.repo) {
     return
   }
+  set(cardPage, 0)
   const cached = project ? read(cache)[project.id] : undefined
   const usable = Boolean(project && cached?.list.project.repo === project.repo)
   set(issueList, usable ? cached!.list : null)
   set(boards, usable ? cached!.boards : NO_BOARDS)
+}
+
+/** The cache entry of a project: its first issues and their board values, to keep the cache small. */
+export function cacheEntry(list: ReadyIssueList, board: BoardFields): CachedList {
+  const issues = list.issues.slice(0, CACHED_ISSUES)
+  const values = Object.fromEntries(issues.flatMap((i) => (board.values[i.number] ? [[i.number, board.values[i.number]!]] : [])))
+  const partial = Boolean(list.partial) || list.issues.length > issues.length
+  return { list: { ...list, issues, partial }, boards: { ...board, values } }
 }
 
 async function loadIssues(): Promise<void> {
@@ -151,7 +170,7 @@ async function loadIssues(): Promise<void> {
     set(issueList, next)
     set(panelError, null)
     if (next.kind === 'ready') {
-      update(cache, (all) => ({ ...all, [next.project.id]: { list: next, boards: read(boards) } }))
+      update(cache, (all) => ({ ...all, [next.project.id]: cacheEntry(next, read(boards)) }))
     }
   } catch {
     if (seq === loadSeq) {
@@ -186,7 +205,7 @@ export async function checkActiveProject(): Promise<void> {
     if (project && shown?.kind === 'ready' && shown.project.id === project.id && JSON.stringify(shown.sessions) !== JSON.stringify(sessions)) {
       const next = { ...shown, sessions }
       set(issueList, next)
-      update(cache, (all) => ({ ...all, [project.id]: { list: next, boards: read(boards) } }))
+      update(cache, (all) => ({ ...all, [project.id]: cacheEntry(next, read(boards)) }))
     }
   } catch {
     // The next check tries again.
@@ -209,7 +228,7 @@ async function loadBoardFields(project: ProjectRef): Promise<void> {
   }
   boardApplied = seq
   set(boards, next)
-  update(cache, (all) => (all[project.id] ? { ...all, [project.id]: { ...all[project.id]!, boards: next } } : all))
+  update(cache, (all) => (all[project.id] ? { ...all, [project.id]: cacheEntry(all[project.id]!.list, next) } : all))
 }
 
 async function loadTemplates(): Promise<void> {
@@ -344,6 +363,7 @@ function openSession(session: Session, agent: AgentSession): void {
 
 function setFilter(key: keyof Filters, value: string): void {
   update(filters, (f) => ({ ...f, [key]: value }))
+  set(cardPage, 0)
 }
 
 function toggleField(field: string, checked: boolean, boardFields: string[]): void {
@@ -379,12 +399,18 @@ function matches(issue: Issue, values: Record<string, string>, f: Filters, viewe
 
 type Option = { value: string; label: string }
 
-/** The given values as options, plus the current value when no issue has it any more. */
-function options(first: Option[], values: (string | null)[], current: string, order?: string[]): Option[] {
+/**
+ * The given values as options, plus the current value when no issue has it any more. Past what a
+ * Select draws, the rest of the values are left out; the current one always stays.
+ */
+export function options(first: Option[], values: (string | null)[], current: string, order?: string[]): Option[] {
   const present = [...new Set(values.filter((v): v is string => Boolean(v)))]
   const sorted = order ? order.filter((v) => present.includes(v)).concat(present.filter((v) => !order.includes(v))) : present.sort()
-  const all = [...first, ...sorted.map((v) => ({ value: `=${v}`, label: v }))]
-  return all.some((o) => o.value === current) ? all : [...all, { value: current, label: current.startsWith('=') ? current.slice(1) : current }]
+  const all = [...first, ...sorted.map((v) => ({ value: `=${v}`, label: v }))].slice(0, MAX_OPTIONS)
+  if (all.some((o) => o.value === current)) {
+    return all
+  }
+  return [...all.slice(0, MAX_OPTIONS - 1), { value: current, label: current.startsWith('=') ? current.slice(1) : current }]
 }
 
 function pill(text: string) {
@@ -698,12 +724,39 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
       />
       {applied ? (
         <Row>
-          <Button size="xs" variant="ghost" icon="close" onPress={() => set(filters, NO_FILTERS)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="close"
+            onPress={() => {
+              set(filters, NO_FILTERS)
+              set(cardPage, 0)
+            }}
+          >
             Clear all
           </Button>
         </Row>
       ) : null}
     </Stack>
+  )
+}
+
+/** Which matching cards show, and buttons to the previous and next ones, when they do not all fit. */
+function CardPager({ page, pages, from, to, total }: { page: number; pages: number; from: number; to: number; total: number }) {
+  return (
+    <Row justify="between" align="center" gap="xs" wrap>
+      <Text size="sm" muted>
+        {`Issues ${from}–${to} of ${total}`}
+      </Text>
+      <Row gap="xs">
+        <Button size="xs" variant="ghost" disabled={page === 0} onPress={() => set(cardPage, page - 1)}>
+          Previous
+        </Button>
+        <Button size="xs" variant="ghost" icon="next" disabled={page >= pages - 1} onPress={() => set(cardPage, page + 1)}>
+          Next
+        </Button>
+      </Row>
+    </Row>
   )
 }
 
@@ -775,6 +828,13 @@ function PanelBody() {
   const f = activeFilters(board)
   const applied = (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => f[k] !== ANY).length
   const visible = issues.filter((issue) => matches(issue, valuesOf(board, issue), f, current.viewer))
+  const pages = Math.max(1, Math.ceil(visible.length / CARDS_PER_PAGE))
+  const page = Math.min(read(cardPage), pages - 1)
+  const cards = visible.slice(page * CARDS_PER_PAGE, (page + 1) * CARDS_PER_PAGE)
+  const pager =
+    pages > 1 ? (
+      <CardPager page={page} pages={pages} from={page * CARDS_PER_PAGE + 1} to={page * CARDS_PER_PAGE + cards.length} total={visible.length} />
+    ) : null
   const shown = board.fields.filter((field) => read(display).fields.includes(field))
   const open = read(sections)
   const toggle = (key: keyof Sections) => () => update(sections, (s) => ({ ...s, [key]: !s[key] }))
@@ -834,17 +894,29 @@ function PanelBody() {
           </Button>
         </Row>
       ) : null}
+      {current.partial ? (
+        <Text size="sm" muted>
+          {`Showing the first ${issues.length} open issues from the last visit until the full list loads: the filters do not reach the rest yet.`}
+        </Text>
+      ) : null}
+      {current.truncated && !current.partial ? (
+        <Text size="sm" muted>
+          {`Showing the newest ${issues.length} open issues: older ones are left out, and the filters do not reach them.`}
+        </Text>
+      ) : null}
       {issues.length === 0 ? (
         <EmptyState title="No open issues" description={`${project.repo} has no open issues.`} icon="check" />
       ) : visible.length === 0 ? (
         <Text size="sm" muted>
-          No issues match these filters.
+          {current.partial ? 'None of these issues match the filters.' : 'No issues match these filters.'}
         </Text>
       ) : (
         <Stack gap="xs">
-          {visible.map((issue) => (
+          {pager}
+          {cards.map((issue) => (
             <IssueCard project={project} issue={issue} shown={shown} />
           ))}
+          {pager}
         </Stack>
       )}
     </Stack>

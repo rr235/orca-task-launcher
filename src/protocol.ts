@@ -46,6 +46,10 @@ export type IssueList =
       sessions: Record<number, Session>
       /** The GitHub login `gh` is signed in as, for "Assigned to me". */
       viewer: string | null
+      /** The repo has more open issues than the worker loads; the oldest are left out. Unset in older caches. */
+      truncated?: boolean
+      /** Panel only: the cached first issues of a longer list, shown while the full list loads. */
+      partial?: boolean
     }
 
 declare module 'orca' {

@@ -1,11 +1,21 @@
 // Reads of real `orca` and `gh` output shapes, trimmed to the fields used.
 import { assert, test } from 'orca/testing'
+import { readFileSync } from 'node:fs'
 import {
   activeProjectId,
   loadErrorMessage,
   createArgs,
   BOARDS_QUERY,
+  fetchPages,
+  fitBoards,
+  fitList,
+  graphqlArgs,
   ISSUES_QUERY,
+  MAX_PAGES,
+  NO_BOARDS,
+  nextCursor,
+  PAGE_SIZE,
+  shareInFlight,
   parseBoards,
   parseRepoIssues,
   sessionsFor,
@@ -57,9 +67,9 @@ test('GraphQL failures and missing repositories do not become an empty issue lis
     { errors: [{ message: 'Missing project scope' }], data: { repository: { issues: { nodes: [] } } } },
     { data: { repository: null } }
   ]) {
-    assert.throws(() => parseRepoIssues(JSON.stringify(response)))
+    assert.throws(() => parseRepoIssues([JSON.stringify(response)]))
   }
-  assert.deepEqual(parseRepoIssues(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } })), {
+  assert.deepEqual(parseRepoIssues([JSON.stringify({ data: { repository: { issues: { nodes: [] } } } })]), {
     issues: [], viewer: null
   })
 })
@@ -75,9 +85,9 @@ test('a board query refused for scope fails on its own, leaving the issues to pa
   const refused = {
     errors: [{ type: 'INSUFFICIENT_SCOPES', message: "The 'projectsV2' field requires one of the following scopes: ['read:project']" }]
   }
-  assert.throws(() => parseBoards(JSON.stringify(refused)))
+  assert.throws(() => parseBoards([JSON.stringify(refused)]))
   const issues = JSON.stringify({ data: { repository: { issues: { nodes: [{ number: 5, title: 'Fix', url: 'u5' }] } } } })
-  assert.equal(parseRepoIssues(issues).issues[0]?.number, 5)
+  assert.equal(parseRepoIssues([issues]).issues[0]?.number, 5)
 })
 
 test('a failed load says what to fix', () => {
@@ -195,7 +205,7 @@ test('reads issues with their people, milestone, type and own board fields, and 
       }
     }
   })
-  assert.deepEqual(parseRepoIssues(json), {
+  assert.deepEqual(parseRepoIssues([json]), {
     issues: [
       {
         number: 42,
@@ -211,9 +221,168 @@ test('reads issues with their people, milestone, type and own board fields, and 
     ],
     viewer: 'octocat'
   })
-  assert.deepEqual(parseBoards(json), {
+  assert.deepEqual(parseBoards([json]), {
     fields: ['Status', 'Size', 'Estimate'],
     states: ['Backlog', 'Ready'],
     values: { 7: {}, 42: { Status: 'Ready', Size: 'XS', Estimate: '3' }, 70: {} }
   })
+})
+
+// A page of ISSUES_QUERY or BOARDS_QUERY output: the given issue numbers, then the next cursor if any.
+const page = (numbers: number[], next: string | null, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    data: {
+      viewer: { login: 'octocat' },
+      repository: {
+        issues: {
+          pageInfo: { hasNextPage: next !== null, endCursor: next },
+          nodes: numbers.map((number) => ({
+            number,
+            title: `Issue ${number}`,
+            url: `u${number}`,
+            assignees: { nodes: number === 1 ? [{ login: 'octocat' }] : [] },
+            projectItems: { nodes: [{ project: { id: 'board' }, fieldValues: { nodes: [{ name: `S${number}`, field: { name: 'Status' } }] } }] }
+          }))
+        },
+        ...extra
+      }
+    }
+  })
+
+test('both queries page through the open issues by cursor', () => {
+  for (const query of [ISSUES_QUERY, BOARDS_QUERY]) {
+    assert.ok(query.includes('$cursor: String'))
+    assert.ok(query.includes('after: $cursor'))
+    assert.ok(query.includes('pageInfo { hasNextPage endCursor }'))
+  }
+  assert.equal(nextCursor(page([1], 'c1')), 'c1')
+  assert.equal(nextCursor(page([1], null)), null)
+  // A response without pageInfo is the last page.
+  assert.equal(nextCursor(JSON.stringify({ data: { repository: { issues: { nodes: [] } } } })), null)
+})
+
+test('loads every page in turn, starting without a cursor', async () => {
+  const pages: Record<string, string> = { '': page([300, 299], 'c1'), c1: page([200, 199], 'c2'), c2: page([1], null) }
+  const asked: (string | null)[] = []
+  const loaded = await fetchPages(async (cursor) => {
+    asked.push(cursor)
+    return pages[cursor ?? '']!
+  })
+  assert.deepEqual(asked, [null, 'c1', 'c2'])
+  assert.equal(loaded.truncated, false)
+  // The oldest issue, past the first page, is in the list and found by the filters' data.
+  const { issues, viewer } = parseRepoIssues(loaded.pages)
+  assert.deepEqual(issues.map((i) => i.number), [300, 299, 200, 199, 1])
+  assert.deepEqual(issues.find((i) => i.number === 1)?.assignees, ['octocat'])
+  assert.equal(viewer, 'octocat')
+})
+
+test('stops at the page limit and says the list is cut short', async () => {
+  let calls = 0
+  const loaded = await fetchPages(async () => page([++calls], `c${calls}`), { maxPages: 3 })
+  assert.equal(calls, 3)
+  assert.deepEqual(loaded, { pages: [page([1], 'c1'), page([2], 'c2'), page([3], 'c3')], truncated: true })
+  // Exactly as many pages as the limit, the last without a next page, is the whole list.
+  calls = 0
+  const whole = await fetchPages(async () => (++calls, page([calls], calls < 3 ? `c${calls}` : null)), { maxPages: 3 })
+  assert.equal(whole.truncated, false)
+  // The README promises 2,000.
+  assert.equal(PAGE_SIZE * MAX_PAGES, 2000)
+})
+
+test('a load still paging past the deadline stops with what it has and says the list is cut short', async () => {
+  let clock = 0
+  let calls = 0
+  const slow = fetchPages(
+    async (cursor) => {
+      calls++
+      clock += 15000
+      return page([calls], `c${calls}${cursor ?? ''}`)
+    },
+    { deadlineMs: 40000, now: () => clock }
+  )
+  // 15 s a page: three pages land by 45 s, and the fourth is never asked for.
+  assert.deepEqual((await slow).truncated, true)
+  assert.equal((await slow).pages.length, 3)
+  assert.equal(calls, 3)
+})
+
+test('each page asks gh for the next cursor, the first without one', () => {
+  assert.deepEqual(graphqlArgs('acme/web', 'Q', null), ['api', 'graphql', '-f', 'owner=acme', '-f', 'name=web', '-f', 'query=Q'])
+  assert.deepEqual(graphqlArgs('acme/web', 'Q', 'Y3Vyc29y=='), [
+    'api', 'graphql', '-f', 'owner=acme', '-f', 'name=web', '-f', 'cursor=Y3Vyc29y==', '-f', 'query=Q'
+  ])
+})
+
+test('a load asked for again while it runs is shared, and a later one starts afresh', async () => {
+  const started: string[] = []
+  let finish: (value: string) => void = () => {}
+  const load = shareInFlight((key) => {
+    started.push(key)
+    return new Promise<string>((resolve) => (finish = resolve))
+  })
+  const first = load('issues acme/web')
+  const again = load('issues acme/web')
+  assert.equal(first, again)
+  finish('done')
+  assert.equal(await again, 'done')
+  void load('issues acme/web')
+  assert.deepEqual(started, ['issues acme/web', 'issues acme/web'])
+  // A failed load is not kept either.
+  const failing = shareInFlight(async () => Promise.reject(new Error('gh failed')))
+  await assert.rejects(failing('k'))
+  await assert.rejects(failing('k'))
+})
+
+test('a failed page fails the whole load instead of showing part of the list', async () => {
+  const refused = JSON.stringify({ errors: [{ message: 'rate limited' }] })
+  await assert.rejects(fetchPages(async (cursor) => (cursor ? refused : page([2], 'c1'))))
+  await assert.rejects(fetchPages(async (cursor) => (cursor ? Promise.reject(new Error('timeout')) : page([2], 'c1'))))
+})
+
+test('board values come from every page, with the boards from the first', () => {
+  const owner = {
+    owner: { projectsV2: { nodes: [{ id: 'board', closed: false, fields: { nodes: [{ name: 'Status', dataType: 'SINGLE_SELECT' }] }, field: { options: [{ name: 'S1' }] } }] } }
+  }
+  assert.deepEqual(parseBoards([page([2], 'c1', owner), page([1], null, owner)]), {
+    fields: ['Status'],
+    states: ['S1'],
+    values: { 1: { Status: 'S1' }, 2: { Status: 'S2' } }
+  })
+  assert.deepEqual(parseBoards([]), NO_BOARDS)
+})
+
+test('an answer too large for Orca drops the oldest issues and their board values, and says so', () => {
+  const issues = Array.from({ length: 50 }, (_, i) => ({
+    number: 50 - i, title: 'x'.repeat(150), url: `u${50 - i}`, labels: ['a', 'b'], assignees: [], author: 'me', milestone: null, type: null
+  }))
+  const list = { kind: 'ready' as const, project: { id: 'p', repo: 'acme/web', name: 'Web' }, issues, sessions: {}, viewer: null, truncated: false }
+  assert.equal(fitList(list), list)
+  const fitted = fitList(list, 4000)
+  assert.ok(new TextEncoder().encode(JSON.stringify(fitted)).length <= 4000)
+  assert.equal(fitted.truncated, true)
+  assert.ok(fitted.issues.length > 10 && fitted.issues.length < 50)
+  assert.equal(fitted.issues[0]?.number, 50)
+  const board = { fields: ['Status'], states: [], values: Object.fromEntries(issues.map((i) => [i.number, { Status: 'In progress' }])) }
+  assert.equal(fitBoards(board), board)
+  const fittedBoard = fitBoards(board, 600)
+  assert.ok(new TextEncoder().encode(JSON.stringify(fittedBoard)).length <= 600)
+  assert.ok(fittedBoard.values[50] && !fittedBoard.values[1])
+})
+
+test('the panel and the files it imports use no Node modules, which its frame cannot load', () => {
+  const seen = new Set<string>()
+  const visit = (file: string) => {
+    if (seen.has(file)) {
+      return
+    }
+    seen.add(file)
+    const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
+    assert.equal(/from\s+['"]node:/.test(source), false, `${file} imports a Node module`)
+    for (const [, relative] of source.matchAll(/from\s+['"]\.\/([\w.-]+)['"]/g)) {
+      visit(/\.tsx?$/.test(relative!) ? relative! : `${relative}.ts`)
+    }
+  }
+  visit('panel.tsx')
+  assert.ok(seen.has('issues.ts') && seen.has('protocol.ts'))
 })
