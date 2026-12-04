@@ -706,6 +706,8 @@ const ICON_INSET_PX = 7
 const SECTION_SPACE_PX = 24
 // The space under each issue's separator, before the next issue.
 const ISSUE_SPACE_PX = 24
+// The extra room under the last section, before the issue list.
+const SECTIONS_END_PX = 8
 // The room under an issue's last line when it is not a session row, matching a session row's own padding.
 const CARD_END_PX = 6
 
@@ -968,6 +970,8 @@ function PanelBody() {
         >
           <FilterControls current={current} board={board} applied={applied} />
         </Section>
+        {/* A little extra room under the last section before the issue list. */}
+        <Box height={SECTIONS_END_PX} />
       </Stack>
       {problem ? (
         <Row justify="between" align="center" gap="xs" wrap>
