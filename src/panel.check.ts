@@ -35,14 +35,12 @@ const DEMO: IssueList = {
       worktreeId: 'demo::/w/issue-48',
       name: 'issue-48-add-a-dark-mode',
       branch: 'issue-48-add-a-dark-mode',
-      path: '/w/issue-48',
       agents: [{ key: 'tab48:leaf48', title: 'Add dark mode toggle to settings page', agent: 'claude', chat: false, working: true }]
     },
     47: {
       worktreeId: 'demo::/w/issue-47',
       name: 'issue-47-cache-search-results-for',
       branch: 'issue-47-cache-search-results-for',
-      path: '/w/issue-47',
       agents: [{ key: 'structured-agent-session-s47:leaf47', title: 'Cache repeat search queries', agent: 'codex', chat: true, working: false }]
     }
   },

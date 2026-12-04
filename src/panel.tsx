@@ -338,7 +338,7 @@ async function start(project: ProjectRef, issue: Issue): Promise<void> {
 
 function openSession(session: Session, agent: AgentSession): void {
   void plugin
-    .request('session.focus', { worktreeId: session.worktreeId, path: session.path ?? null, key: agent.key })
+    .request('session.focus', { worktreeId: session.worktreeId, key: agent.key })
     .catch(() => set(panelError, 'Could not open the session.'))
 }
 

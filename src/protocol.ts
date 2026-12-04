@@ -47,7 +47,6 @@ export type Session = {
   worktreeId: string
   name: string
   branch: string | null
-  path: string | null
   agents: AgentSession[]
   /** Includes working descendants whose parent rows are hidden. Missing in older cached lists. */
   working?: boolean
@@ -78,7 +77,7 @@ declare module 'orca' {
     /** Creates a worktree for the issue and starts the default agent on the rendered template. */
     'issue.start': { input: { projectId: string; repo: string; issue: Issue }; output: null }
     /** Shows the worktree, then brings the session's tab to the front where Orca allows it. */
-    'session.focus': { input: { worktreeId: string; path: string | null; key: string }; output: null }
+    'session.focus': { input: { worktreeId: string; key: string }; output: null }
     /** The plugin's version from its manifest; null when it cannot be read. */
     'plugin.version': { output: string | null }
   }

@@ -9,7 +9,7 @@ import {
   parseBoards,
   parseRepoIssues,
   sessionsFor,
-  tabOfPane,
+  terminalHandleFor,
   worktreeName
 } from './issues'
 
@@ -103,7 +103,6 @@ test('each live worktree linked to an issue of the project becomes its session, 
       worktreeId: ID_42,
       name: 'issue-42-add-dark-mode',
       branch: 'issue-42-add-dark-mode',
-      path: '/work/issue-42-add-dark-mode',
       working: true,
       agents: [
         {
@@ -120,11 +119,21 @@ test('each live worktree linked to an issue of the project becomes its session, 
   })
 })
 
-test('a session pane names the tab Orca focuses', () => {
-  assert.deepEqual(tabOfPane('structured-agent-session-s1:leaf1'), { tabId: 'agent-session:s1' })
-  assert.deepEqual(tabOfPane('tab3:leaf3'), { tabId: 'tab3', leafId: 'leaf3' })
-  assert.equal(tabOfPane('nonsense'), null)
-  assert.equal(tabOfPane('structured-agent-session-a b:leaf'), null)
+test('a terminal session focuses the live terminal in its tab and pane; a chat has none', () => {
+  const list = JSON.stringify({
+    result: {
+      terminals: [
+        { handle: 'term_old', tabId: 'tab3', leafId: 'leaf3', orphaned: true },
+        { handle: 'term_gone', tabId: 'tab3', leafId: 'leaf3', connected: false },
+        { handle: 'term_other', tabId: 'tab3', leafId: 'leaf9', connected: true },
+        { handle: 'term_live', tabId: 'tab3', leafId: 'leaf3', connected: true, orphaned: false }
+      ]
+    }
+  })
+  assert.equal(terminalHandleFor(list, 'tab3:leaf3'), 'term_live')
+  assert.equal(terminalHandleFor(list, 'tab4:leaf4'), null)
+  assert.equal(terminalHandleFor(list, 'structured-agent-session-s1:leaf1'), null)
+  assert.equal(terminalHandleFor(JSON.stringify({ result: {} }), 'tab3:leaf3'), null)
 })
 
 test('Start creates a top-level worktree linked to the issue, sending the prompt to the agent', () => {

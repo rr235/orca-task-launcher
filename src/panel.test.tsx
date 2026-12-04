@@ -41,7 +41,6 @@ const SESSION: Session = {
   worktreeId: 'repo::/w/issue-159',
   name: 'issue-159-show-the-saved-theme',
   branch: 'issue-159-show-the-saved-theme',
-  path: '/w/issue-159',
   agents: [{ key: 'tab1:leaf1', title: 'Saved theme fix', agent: 'claude', chat: false, working: true }]
 }
 const STARTED: IssueList = { ...READY, sessions: { 159: SESSION } }
@@ -360,7 +359,7 @@ test('Start sends the issue to the worker and shows its session, worktree and br
   assert.equal(view.find({ label: 'Start #159' }), null)
 
   await view.press({ testId: 'session:tab1:leaf1' })
-  assert.deepEqual(calls[1], { worktreeId: SESSION.worktreeId, path: SESSION.path, key: 'tab1:leaf1' })
+  assert.deepEqual(calls[1], { worktreeId: SESSION.worktreeId, key: 'tab1:leaf1' })
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   await view.unmount()
@@ -372,7 +371,7 @@ test('working subagents open their own sessions and keep issue activity when an 
   const agents = [{ paneKey: 'tab1:leaf1', conversationName: 'Saved theme fix', state: 'done' }, review, child]
   const list = JSON.stringify({ result: { worktrees: [{
     id: SESSION.worktreeId, projectId: PROJECT.id, linkedIssue: 159,
-    displayName: SESSION.name, branch: SESSION.branch, path: SESSION.path
+    displayName: SESSION.name, branch: SESSION.branch, path: '/w/issue-159'
   }] } })
   const readSessions = () => sessionsFor(PROJECT.id, list, JSON.stringify({ result: { worktrees: [{ worktreeId: SESSION.worktreeId, agents }] } }))
   let sessions = readSessions()
@@ -389,7 +388,7 @@ test('working subagents open their own sessions and keep issue activity when an 
   assert.ok(view.find({ type: 'Text', text: child.conversationName }))
   assert.ok(activity())
   await view.press({ testId: 'session:tab2:leaf2' })
-  assert.deepEqual(opened, [{ worktreeId: SESSION.worktreeId, path: SESSION.path, key: 'tab2:leaf2' }])
+  assert.deepEqual(opened, [{ worktreeId: SESSION.worktreeId, key: 'tab2:leaf2' }])
 
   // A waiting review drops off with its subtree, but its working child keeps the issue active.
   review.state = 'waiting'

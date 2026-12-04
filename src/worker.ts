@@ -15,7 +15,7 @@ import {
   sessionsFor
 } from './issues'
 import { run } from './cli'
-import { focusTab } from './focus'
+import { focusTerminal } from './focus'
 import { readPluginVersion } from './manifest'
 import { listProjects } from './projects'
 import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type ProjectRef } from './protocol'
@@ -143,13 +143,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     starts.set(key, pending)
     return pending
   })
-  orca.panels.handle('session.focus', async ({ worktreeId, path, key }) => {
-    // Orca focuses a tab only in the workspace on screen, so the worktree shows first and stays shown
-    // when the tab cannot be focused.
+  orca.panels.handle('session.focus', async ({ worktreeId, key }) => {
+    // The worktree shows first and stays shown when its session's terminal cannot be focused, as for a chat.
     await run('orca', ['worktree', 'activate', '--worktree', `id:${worktreeId}`, '--json'])
-    if (path) {
-      await focusTab(path, key).catch((error: Error) => log(`session.focus ${key}: ${error.message}`))
-    }
+    await focusTerminal(orca.host, worktreeId, key).catch((error: Error) => log(`session.focus ${key}: ${error.message}`))
     return null
   })
   orca.panels.handle('plugin.version', () => readPluginVersion(log))

@@ -67,8 +67,8 @@ Task Launcher runs code on your machine, so Orca asks you to approve it. It:
 
 - reads issues and board fields with `gh`, signed in as you
 - creates and opens worktrees with the Orca CLI (`orca-ide` on Linux)
-- on macOS, brings a session’s tab to the front through the runtime client inside Orca’s CLI,
-  which is not a published Orca API (if it fails, the session’s worktree still opens)
+- brings a terminal session to the front, which needs Orca's permission to open workspaces and focus
+  their terminals; a chat session opens its worktree, since Orca has no way yet to focus a chat tab
 - reads your default agent from Orca’s settings
 - fills in your template when an agent starts from the Tasks view (not on Windows)
 

@@ -6,7 +6,6 @@ type WorktreeRow = {
   id?: string
   projectId?: string
   displayName?: string
-  path?: string | null
   branch?: string | null
   linkedIssue?: number | null
   isArchived?: boolean
@@ -89,7 +88,6 @@ export function sessionsFor(projectId: string, listJson: string, psJson: string)
       worktreeId: row.id,
       name,
       branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,
-      path: row.path ?? null,
       agents: agentSessions(worktreeAgents, name),
       working: worktreeAgents.some((agent) => agent.state === 'working')
     }
@@ -97,14 +95,19 @@ export function sessionsFor(projectId: string, listJson: string, psJson: string)
   return sessions
 }
 
-/** The tab Orca's runtime knows a pane by: `agent-session:<id>` for a chat, else the terminal's tab and leaf. */
-export function tabOfPane(paneKey: string): { tabId: string; leafId?: string } | null {
+type TerminalRow = { handle?: string; tabId?: string; leafId?: string; orphaned?: boolean; connected?: boolean }
+
+/**
+ * The handle of the live terminal running the session in `paneKey`, from `orca terminal list --json`: a
+ * terminal session's pane key is its tab and pane, `<tabId>:<leafId>`. Null for a chat, which is not a terminal.
+ */
+export function terminalHandleFor(listJson: string, paneKey: string): string | null {
   if (paneKey.startsWith(CHAT_PANE)) {
-    const id = paneKey.slice(CHAT_PANE.length).split(':')[0] ?? ''
-    return /^[A-Za-z0-9_-]+$/.test(id) ? { tabId: `agent-session:${id}` } : null
+    return null
   }
-  const [tabId, leafId] = paneKey.split(':')
-  return tabId && leafId ? { tabId, leafId } : null
+  const terminals: TerminalRow[] = JSON.parse(listJson)?.result?.terminals ?? []
+  const row = terminals.find((t) => t.handle && !t.orphaned && t.connected !== false && `${t.tabId}:${t.leafId}` === paneKey)
+  return row?.handle ?? null
 }
 
 // Agent icons shipped in assets/agents/, by Orca's agent type.
