@@ -4,7 +4,6 @@
 // after a pause, where Start and the hook read them.
 import {
   atom,
-  Badge,
   Box,
   Button,
   Checkbox,
@@ -35,7 +34,7 @@ import {
   type IconName,
   type OrcaNode,
   type PanelContext,
-  type SelectProps
+  type Tone
 } from 'orca'
 import { agentIcon, agentLabel, NO_BOARDS } from './issues'
 import { TEMPLATES_KEY, type AgentSession, type BoardFields, type Issue, type IssueList, type ProjectRef, type Session, type Templates } from './protocol'
@@ -50,7 +49,8 @@ const ME = '*me'
 type ReadyIssueList = Extract<IssueList, { kind: 'ready' }>
 type CachedList = { list: ReadyIssueList; boards: BoardFields }
 type Filters = { status: string; assignee: string; label: string; author: string; milestone: string; type: string }
-type Display = { labels: boolean; fields: string[] }
+// `colors` holds the chip tone each display field was given; older saved settings have none.
+type Display = { labels: boolean; fields: string[]; colors?: Record<string, Tone> }
 type Sections = { template: boolean; display: boolean; filter: boolean }
 
 const NO_FILTERS: Filters = { status: ANY, assignee: ANY, label: ANY, author: ANY, milestone: ANY, type: ANY }
@@ -387,9 +387,23 @@ function options(first: Option[], values: (string | null)[], current: string, or
   return all.some((o) => o.value === current) ? all : [...all, { value: current, label: current.startsWith('=') ? current.slice(1) : current }]
 }
 
-function pill(text: string) {
+// The chip tones a display field can pick from, in the order its squares show. Labels start accent, board fields success.
+const CHIP_TONES: readonly Tone[] = ['accent', 'success', 'warning', 'danger', 'neutral']
+const LABELS_FIELD = 'Labels'
+
+function chipTone(d: Display, field: string): Tone {
+  const tone = d.colors?.[field]
+  return tone && CHIP_TONES.includes(tone) ? tone : field === LABELS_FIELD ? 'accent' : 'success'
+}
+
+function setChipTone(field: string, tone: Tone): void {
+  update(display, (d) => ({ ...d, colors: { ...d.colors, [field]: tone } }))
+}
+
+// A GitHub label or a board field's value as a tinted chip with small rounded corners; a Badge is always fully rounded.
+function chip(text: string, tone: Tone) {
   return (
-    <Box border radius="full" paddingX="sm" paddingY="xs">
+    <Box background={tone} radius="sm" paddingX="sm" paddingY="xs">
       <Text size="xs" muted>
         {text}
       </Text>
@@ -404,6 +418,8 @@ const DETAIL_ICON_PX = 12
 const PROJECT_ICON_PX = 16
 // The slot a working session's dot sits in, kept on every row.
 const DOT_PX = 16
+// How far a session's worktree and branch sit in under its name: past the agent icon, so they line up with the name.
+const DETAIL_INDENT_PX = AGENT_ICON_PX + 4
 
 function Icon({ src, alt, px }: { src: string; alt: string; px: number }) {
   return (
@@ -414,53 +430,50 @@ function Icon({ src, alt, px }: { src: string; alt: string; px: number }) {
 }
 
 /**
- * An agent session as Orca's sidebar shows it: the agent's icon and the session's name, which opens it,
- * then a button that shows its tab (terminal, or chat for a chat). The button sits beside the ListItem,
- * which cannot hold other controls.
+ * An agent session as Orca's sidebar shows it: the agent's icon and the session's name. The whole row
+ * opens the session; its key, `session:<pane key>`, is what tests find it by. `details`, the session's
+ * worktree and branch, sit inside the last agent's row, close under its name instead of a ListItem's padding away.
  */
-function SessionLine({ session, agent }: { session: Session; agent: AgentSession }) {
+function SessionLine({ session, agent, details }: { session: Session; agent: AgentSession; details?: OrcaNode }) {
   const icon = agentIcon(agent.agent)
-  const open = () => openSession(session, agent)
-  const label = `Show ${agent.title} tab`
   return (
-    <Box direction="row" align="center" gap="none" minWidth={0}>
-      <Box grow minWidth={0}>
-        <List>
-          <ListItem onPress={open}>
-            <Box direction="row" align="center" gap="xs" minWidth={0}>
-              {icon ? <Icon src={icon} alt={agentLabel(agent.agent ?? 'agent')} px={AGENT_ICON_PX} /> : null}
-              <Box grow minWidth={0}>
-                <Text size="sm" truncate>
+    <List>
+      <ListItem key={`session:${agent.key}`} onPress={() => openSession(session, agent)}>
+        <Box gap="xs" minWidth={0}>
+          <Box direction="row" align="center" gap="xs" minWidth={0}>
+            {icon ? <Icon src={icon} alt={agentLabel(agent.agent ?? 'agent')} px={AGENT_ICON_PX} /> : null}
+            {/* Only a working session's name reads in neutral; the rest are muted. */}
+            <Box grow minWidth={0}>
+              {agent.working ? (
+                <Text size="xs" tone="neutral" truncate>
                   {agent.title}
                 </Text>
-              </Box>
-              {/* Every row keeps the dot's slot, so names end at the same place; only a working session has a dot. */}
-              <Box direction="row" align="center" justify="center" width={DOT_PX} minWidth={DOT_PX} shrink={false}>
-                {agent.working ? (
-                  <Text size="xs" tone="success">
-                    ●
-                  </Text>
-                ) : null}
+              ) : (
+                <Text size="xs" muted truncate>
+                  {agent.title}
+                </Text>
+              )}
+            </Box>
+            {/* Every row keeps the dot's slot, so names end at the same place; only a working session has a dot. */}
+            <Box direction="row" align="center" justify="center" width={DOT_PX} minWidth={DOT_PX} shrink={false}>
+              {agent.working ? (
+                <Text size="xs" tone="success">
+                  ●
+                </Text>
+              ) : null}
+            </Box>
+          </Box>
+          {details ? (
+            <Box direction="row" gap="none" minWidth={0}>
+              <Box width={DETAIL_INDENT_PX} minWidth={DETAIL_INDENT_PX} shrink={false} />
+              <Box grow minWidth={0}>
+                {details}
               </Box>
             </Box>
-          </ListItem>
-        </List>
-      </Box>
-      {agent.chat ? (
-        // Orca's IconButton has no chat icon, so a chat's button is a PNG drawn like the terminal button.
-        <Box shrink={false}>
-          <List>
-            <ListItem onPress={open}>
-              <Icon src={`assets/details/chat-tab-${env.theme.colorScheme}.png`} alt={label} px={24} />
-            </ListItem>
-          </List>
+          ) : null}
         </Box>
-      ) : (
-        <Box paddingX="sm" shrink={false}>
-          <IconButton icon="terminal" label={label} tooltip={label} size="xs" variant="solid" tone="success" onPress={open} />
-        </Box>
-      )}
-    </Box>
+      </ListItem>
+    </List>
   )
 }
 
@@ -469,16 +482,41 @@ const DETAIL_ALT = { worktree: 'Worktree', branch: 'Branch' } as const
 
 function DetailLine({ icons, text }: { icons: (keyof typeof DETAIL_ALT)[]; text: string }) {
   return (
-    <Box direction="row" align="center" gap="xs" minWidth={0} paddingX="sm">
+    <Box direction="row" align="center" gap="xs" minWidth={0}>
       {icons.map((icon) => (
         <Icon src={`assets/details/${icon}-${env.theme.colorScheme}.png`} alt={DETAIL_ALT[icon]} px={DETAIL_ICON_PX} />
       ))}
       <Box grow minWidth={0}>
-        <Text size="sm" muted truncate>
+        <Text size="xs" muted truncate>
           {text}
         </Text>
       </Box>
     </Box>
+  )
+}
+
+// A session's agents, its worktree and branch under the last of them; a session with no agents shows them alone.
+function SessionBlock({ session }: { session: Session }) {
+  const agents = session.agents ?? []
+  // A branch named like its worktree shares the worktree's line.
+  const details =
+    session.branch === session.name ? (
+      <DetailLine icons={['worktree', 'branch']} text={session.name} />
+    ) : (
+      <>
+        <DetailLine icons={['worktree']} text={session.name} />
+        {session.branch ? <DetailLine icons={['branch']} text={session.branch} /> : null}
+      </>
+    )
+  if (agents.length === 0) {
+    return <Box paddingX="sm">{details}</Box>
+  }
+  return (
+    <Stack gap="none">
+      {agents.map((agent, i) => (
+        <SessionLine session={session} agent={agent} details={i === agents.length - 1 ? details : undefined} />
+      ))}
+    </Stack>
   )
 }
 
@@ -488,54 +526,58 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
   const busy = read(starting)[startKey(project, issue)]
   const error = read(startErrors)[startKey(project, issue)]
   const values = valuesOf(read(boards), issue)
+  const d = read(display)
+  const labels = d.labels ? issue.labels : []
+  const fields = shown.filter((field) => values[field])
   return (
-    <Box border radius="md" padding="sm">
+    <Box>
       <Stack gap="xs">
-        <Text size="sm">
-          <Link href={issue.url}>#{issue.number}</Link> {issue.title}
-        </Text>
-        <Row justify="between" align="center" gap="xs" wrap>
-          <Row gap="xs" align="center" wrap>
-            {read(display).labels ? issue.labels.map((label) => <Badge tone="neutral">{label}</Badge>) : null}
-            {shown.map((field) => (values[field] ? pill(values[field]) : null))}
-          </Row>
-          {session || busy ? null : (
-            <IconButton
-              size="xs"
-              variant="solid"
-              tone="accent"
-              icon="play"
-              label={`Start #${issue.number}`}
-              tooltip="Start"
-              onPress={() => start(project, issue)}
-            />
-          )}
-        </Row>
-        {session ? (
-          <Stack gap="none">
-            {(session.agents ?? []).map((agent) => (
-              <SessionLine session={session} agent={agent} />
-            ))}
-            {/* A branch named like its worktree shares the worktree's line. */}
-            {session.branch === session.name ? (
-              <DetailLine icons={['worktree', 'branch']} text={session.name} />
-            ) : (
-              <>
-                <DetailLine icons={['worktree']} text={session.name} />
-                {session.branch ? <DetailLine icons={['branch']} text={session.branch} /> : null}
-              </>
+        {/* The title and its labels sit a wider gap apart than the session lines below. */}
+        <Stack gap="md">
+          {/* The title wraps beside Start, which stays in the top right corner. */}
+          <Box direction="row" align="start" gap="sm" minWidth={0}>
+            <Box grow minWidth={0}>
+              {/* The title reads muted; its number stays a link. */}
+              <Text size="xs" muted>
+                {/* An en space sets the number a little apart from the title, which wraps as before. */}
+                <Link href={issue.url}>#{issue.number}</Link>
+                {'\u2002'}
+                {issue.title}
+              </Text>
+            </Box>
+            {session || busy ? null : (
+              <Box shrink={false}>
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  tone="accent"
+                  icon="play"
+                  label={`Start #${issue.number}`}
+                  tooltip="Start"
+                  onPress={() => start(project, issue)}
+                />
+              </Box>
             )}
-          </Stack>
+          </Box>
+          {labels.length || fields.length ? (
+            <Row gap="xs" align="center" wrap>
+              {labels.map((label) => chip(label, chipTone(d, LABELS_FIELD)))}
+              {fields.map((field) => chip(values[field]!, chipTone(d, field)))}
+            </Row>
+          ) : null}
+        </Stack>
+        {session ? (
+          <SessionBlock session={session} />
         ) : busy ? (
           <Row gap="xs" align="center">
             <Spinner label={`Starting #${issue.number}`} labelHidden />
-            <Text size="sm" muted>
+            <Text size="xs" muted>
               Starting
             </Text>
           </Row>
         ) : null}
         {error ? (
-          <Text size="sm" tone="danger">
+          <Text size="xs" tone="danger">
             {error}
           </Text>
         ) : null}
@@ -547,21 +589,78 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
 function DisplayFields({ boardFields }: { boardFields: string[] }) {
   const d = read(display)
   return (
-    <Grid columns={2} gap="sm">
-      <Checkbox label="Labels" checked={d.labels} onChange={(checked) => update(display, (v) => ({ ...v, labels: checked }))} />
+    // One field per row: five colour squares do not fit in half the panel's width.
+    <Stack gap="none">
+      <DisplayToggle
+        name={LABELS_FIELD}
+        checked={d.labels}
+        tone={chipTone(d, LABELS_FIELD)}
+        onChange={(checked) => update(display, (v) => ({ ...v, labels: checked }))}
+      />
       {/* Board fields, when the project has a board, are listed like Labels: no heading of their own. */}
       {boardFields.map((field) => (
-        <Checkbox label={field} checked={d.fields.includes(field)} onChange={(checked) => toggleField(field, checked, boardFields)} />
+        <DisplayToggle
+          name={field}
+          checked={d.fields.includes(field)}
+          tone={chipTone(d, field)}
+          onChange={(checked) => toggleField(field, checked, boardFields)}
+        />
       ))}
-    </Grid>
+    </Stack>
+  )
+}
+
+// The side of a colour square, and the width of the name column so every row's squares line up, in pixels.
+const SWATCH_PX = 14
+const FIELD_NAME_PX = 72
+
+// A Checkbox draws its label in full colour at its own size, so the box has a blank label (Orca refuses
+// an empty one) and a small muted name beside it. Only the box toggles; tests find it by its key, `display:<name>`.
+// After the name, one square per chip tone; pressing one picks it (key `color:<name>:<tone>`).
+function DisplayToggle({ name, checked, tone, onChange }: { name: string; checked: boolean; tone: Tone; onChange: (checked: boolean) => void }) {
+  return (
+    <Row gap="none" align="center">
+      <Checkbox key={`display:${name}`} label=" " checked={checked} onChange={onChange} />
+      <Box width={FIELD_NAME_PX} minWidth={FIELD_NAME_PX} shrink={false}>
+        {/* A chosen field's name reads in full colour, an unchosen one muted. */}
+        {checked ? (
+          <Text size="xs" tone="neutral" truncate>
+            {name}
+          </Text>
+        ) : (
+          <Text size="xs" muted truncate>
+            {name}
+          </Text>
+        )}
+      </Box>
+      {CHIP_TONES.map((option) => (
+        <List>
+          <ListItem key={`color:${name}:${option}`} onPress={() => setChipTone(name, option)}>
+            {/* Each square is its tone's tint; only the picked one has a border, in its own tone
+                (neutral's tone border is near the card's colour, so it takes the plain hairline). */}
+            <Box
+              border={option === tone ? (option === 'neutral' ? true : option) : false}
+              background={option}
+              radius="none"
+              width={SWATCH_PX}
+              height={SWATCH_PX}
+            />
+          </ListItem>
+        </List>
+      ))}
+    </Row>
   )
 }
 
 // How far an xs icon button's glyph sits inside its control slot, in pixels: descriptions start under the arrow.
 const ICON_INSET_PX = 7
 
+// Space below an open section's content, setting it apart from the next: well past the largest gap Orca offers.
+const SECTION_SPACE_PX = 24
+
 // A section header like Power Sessions': an arrow that points right when closed and down when open,
-// then the section's icon and neutral title, and while open a one-line description above the content.
+// then the section's icon and muted title, and while open a one-line description above the content.
+// Only an open section carries space below it, so closed sections stack close together.
 // A ListItem has one icon slot, so the arrow is its own button beside it, and only the arrow opens and closes.
 function Section({
   title,
@@ -587,14 +686,19 @@ function Section({
         <Box grow minWidth={0}>
           <List>
             <ListItem icon={icon}>
-              <Text weight="medium" tone="neutral">
+              <Text size="sm" weight="medium" muted>
                 {title}
               </Text>
             </ListItem>
           </List>
         </Box>
       </Box>
-      {open ? <SectionBody description={description}>{children}</SectionBody> : null}
+      {open ? (
+        <>
+          <SectionBody description={description}>{children}</SectionBody>
+          <Box height={SECTION_SPACE_PX} shrink={false} />
+        </>
+      ) : null}
     </Box>
   )
 }
@@ -606,8 +710,8 @@ function SectionBody({ description, children }: { description: string; children?
     <Box direction="row" gap="none" shrink={false}>
       <Box width={ICON_INSET_PX} minWidth={ICON_INSET_PX} shrink={false} />
       <Box grow minWidth={0}>
-        <Stack gap="md">
-          <Text size="sm" muted>
+        <Stack gap="lg">
+          <Text size="xs" muted>
             {description}
           </Text>
           {children}
@@ -617,23 +721,8 @@ function SectionBody({ description, children }: { description: string; children?
   )
 }
 
-// Width of the label column, so every filter's dropdown starts at the same edge.
-const FILTER_LABEL_PX = 96
-
-// A filter dropdown on one row with its label in front, instead of the label stacked above it.
-function FilterSelect(props: Omit<SelectProps, 'labelHidden'>) {
-  return (
-    <Box direction="row" align="center" gap="sm" minWidth={0}>
-      <Box width={FILTER_LABEL_PX} minWidth={FILTER_LABEL_PX} shrink={false}>
-        <Text size="sm">{props.label}</Text>
-      </Box>
-      <Box grow minWidth={0}>
-        <Select {...props} labelHidden />
-      </Box>
-    </Box>
-  )
-}
-
+// The filter dropdowns sit two to a row with no visible labels: each one's "any" option names its field,
+// and the hidden label stays its accessible name.
 function FilterControls({ current, board, applied }: { current: ReadyIssueList; board: BoardFields; applied: number }) {
   const f = read(filters)
   const { issues } = current
@@ -641,61 +730,69 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
   const hasNoMilestone = issues.some((i) => !i.milestone)
   return (
     <Stack gap="sm">
-      {hasStatus(board) ? (
-        <FilterSelect
-          label="Status"
-          value={f.status}
-          onChange={(v) => setFilter('status', v)}
+      <Grid columns={2} gap="sm">
+        {hasStatus(board) ? (
+          <Select
+            labelHidden
+            label="Status"
+            value={f.status}
+            onChange={(v) => setFilter('status', v)}
+            options={options(
+              [{ value: ANY, label: 'Any status' }, ...(statuses.some((s) => !s) ? [{ value: NONE, label: 'No status' }] : [])],
+              statuses,
+              f.status,
+              board.states
+            )}
+          />
+        ) : null}
+        <Select
+          labelHidden
+          label="Assignee"
+          value={f.assignee}
+          onChange={(v) => setFilter('assignee', v)}
           options={options(
-            [{ value: ANY, label: 'All states' }, ...(statuses.some((s) => !s) ? [{ value: NONE, label: 'No status' }] : [])],
-            statuses,
-            f.status,
-            board.states
+            [
+              { value: ANY, label: 'Any assignee' },
+              ...(current.viewer ? [{ value: ME, label: 'Assigned to me' }] : []),
+              { value: NONE, label: 'No assignee' }
+            ],
+            issues.flatMap((i) => i.assignees),
+            f.assignee
           )}
         />
-      ) : null}
-      <FilterSelect
-        label="Assignee"
-        value={f.assignee}
-        onChange={(v) => setFilter('assignee', v)}
-        options={options(
-          [
-            { value: ANY, label: 'Anyone' },
-            ...(current.viewer ? [{ value: ME, label: 'Assigned to me' }] : []),
-            { value: NONE, label: 'No assignee' }
-          ],
-          issues.flatMap((i) => i.assignees),
-          f.assignee
-        )}
-      />
-      <FilterSelect
-        label="Label"
-        value={f.label}
-        onChange={(v) => setFilter('label', v)}
-        options={options([{ value: ANY, label: 'Any label' }], issues.flatMap((i) => i.labels), f.label)}
-      />
-      <FilterSelect
-        label="Author"
-        value={f.author}
-        onChange={(v) => setFilter('author', v)}
-        options={options([{ value: ANY, label: 'Anyone' }], issues.map((i) => i.author), f.author)}
-      />
-      <FilterSelect
-        label="Milestone"
-        value={f.milestone}
-        onChange={(v) => setFilter('milestone', v)}
-        options={options(
-          [{ value: ANY, label: 'Any milestone' }, ...(hasNoMilestone ? [{ value: NONE, label: 'No milestone' }] : [])],
-          issues.map((i) => i.milestone),
-          f.milestone
-        )}
-      />
-      <FilterSelect
-        label="Issue type"
-        value={f.type}
-        onChange={(v) => setFilter('type', v)}
-        options={options([{ value: ANY, label: 'Any type' }], issues.map((i) => i.type), f.type)}
-      />
+        <Select
+          labelHidden
+          label="Label"
+          value={f.label}
+          onChange={(v) => setFilter('label', v)}
+          options={options([{ value: ANY, label: 'Any label' }], issues.flatMap((i) => i.labels), f.label)}
+        />
+        <Select
+          labelHidden
+          label="Author"
+          value={f.author}
+          onChange={(v) => setFilter('author', v)}
+          options={options([{ value: ANY, label: 'Any author' }], issues.map((i) => i.author), f.author)}
+        />
+        <Select
+          labelHidden
+          label="Milestone"
+          value={f.milestone}
+          onChange={(v) => setFilter('milestone', v)}
+          options={options(
+            [{ value: ANY, label: 'Any milestone' }, ...(hasNoMilestone ? [{ value: NONE, label: 'No milestone' }] : [])],
+            issues.map((i) => i.milestone),
+            f.milestone
+          )}
+        />
+        <Select
+          labelHidden
+          label="Issue type"
+          value={f.type}
+          onChange={(v) => setFilter('type', v)}
+          options={options([{ value: ANY, label: 'Any type' }], issues.map((i) => i.type), f.type)}
+        />
+      </Grid>
       {applied ? (
         <Row>
           <Button size="xs" variant="ghost" icon="close" onPress={() => set(filters, NO_FILTERS)}>
@@ -748,9 +845,9 @@ function PanelBody() {
   if (problem && !current) {
     return (
       <Stack gap="sm">
-        <Text tone="danger">{problem}</Text>
+        <Text size="sm" tone="danger">{problem}</Text>
         <Row>
-          <Button size="sm" variant="outline" icon="refresh" onPress={loadIssues}>
+          <Button size="sm" variant="ghost" icon="refresh" onPress={loadIssues}>
             Try again
           </Button>
         </Row>
@@ -780,8 +877,8 @@ function PanelBody() {
   const toggle = (key: keyof Sections) => () => update(sections, (s) => ({ ...s, [key]: !s[key] }))
   return (
     <Stack gap="md">
-      {/* The sections sit a wider gap apart than the rest of the column, as in Power Sessions. */}
-      <Stack gap="lg">
+      {/* An open section carries its own space below it; every section, closed ones too, sits a small gap apart. */}
+      <Stack gap="xs">
         <Section
           title="Prompt template"
           icon="bot"
@@ -792,7 +889,7 @@ function PanelBody() {
           <Stack gap="md">
             <Row gap="xs" align="center">
               <Icon src="assets/icon.png" alt="" px={PROJECT_ICON_PX} />
-              <Text size="md" muted>
+              <Text size="sm" tone="neutral">
                 {project.name}
               </Text>
             </Row>
@@ -803,16 +900,14 @@ function PanelBody() {
               value={templateOf(all, project)}
               onChange={(value) => editTemplate(project, value)}
             />
-            <Text size="sm" muted>
+            <Text size="xs" muted>
               Variables: <Code>{'{{issue_url}}'}</Code> <Code>{'{{issue_number}}'}</Code> <Code>{'{{repo}}'}</Code>
             </Text>
           </Stack>
         </Section>
-        <Separator />
-        <Section title="Display fields" icon="layers" description="Fields to be shown inside the issue list below." open={open.display} onToggle={toggle('display')}>
+        <Section title="Display fields" icon="layers" description="Fields to be shown inside the issue list below. Squares indicate the background colour for the issue label." open={open.display} onToggle={toggle('display')}>
           <DisplayFields boardFields={board.fields} />
         </Section>
-        <Separator />
         <Section
           title={applied ? `Filter (${applied})` : 'Filter'}
           icon="filter"
@@ -822,11 +917,10 @@ function PanelBody() {
         >
           <FilterControls current={current} board={board} applied={applied} />
         </Section>
-        <Separator />
       </Stack>
       {problem ? (
         <Row justify="between" align="center" gap="xs" wrap>
-          <Text size="sm" tone="danger">
+          <Text size="xs" tone="danger">
             {problem}
           </Text>
           <Button size="xs" variant="ghost" icon="refresh" onPress={loadIssues}>
@@ -837,13 +931,17 @@ function PanelBody() {
       {issues.length === 0 ? (
         <EmptyState title="No open issues" description={`${project.repo} has no open issues.`} icon="check" />
       ) : visible.length === 0 ? (
-        <Text size="sm" muted>
+        <Text size="xs" muted>
           No issues match these filters.
         </Text>
       ) : (
-        <Stack gap="xs">
+        // Issues are a plain list, each with a separator under it, instead of bordered cards.
+        <Stack gap="md">
           {visible.map((issue) => (
-            <IssueCard project={project} issue={issue} shown={shown} />
+            <>
+              <IssueCard project={project} issue={issue} shown={shown} />
+              <Separator />
+            </>
           ))}
         </Stack>
       )}
