@@ -35,7 +35,17 @@ const DEMO: IssueList = {
       worktreeId: 'demo::/w/issue-48',
       name: 'issue-48-add-a-dark-mode',
       branch: 'issue-48-add-a-dark-mode',
-      agents: [{ key: 'tab48:leaf48', title: 'Add dark mode toggle to settings page', agent: 'claude', chat: false, working: true }]
+      // An idle main session with the review it started still working, so the issue shows activity.
+      agents: [
+        {
+          key: 'tab48:leaf48',
+          title: 'Add dark mode toggle to settings page',
+          agent: 'claude',
+          chat: false,
+          working: false,
+          subagents: [{ key: 'tab49:leaf49', title: 'Review the dark mode toggle', agent: 'codex', chat: false, working: true }]
+        }
+      ]
     },
     47: {
       worktreeId: 'demo::/w/issue-47',
