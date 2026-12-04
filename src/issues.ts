@@ -84,12 +84,14 @@ export function sessionsFor(projectId: string, listJson: string, psJson: string)
       continue
     }
     const name = row.displayName ?? `issue-${row.linkedIssue}`
+    const worktreeAgents = agents.get(row.id) ?? []
     sessions[row.linkedIssue] = {
       worktreeId: row.id,
       name,
       branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,
       path: row.path ?? null,
-      agents: agentSessions(agents.get(row.id) ?? [], name)
+      agents: agentSessions(worktreeAgents, name),
+      working: worktreeAgents.some((agent) => agent.state === 'working')
     }
   }
   return sessions

@@ -1,8 +1,8 @@
 // `orca plugin test .` runs this in Node with the same runtime and checks Orca uses.
 import { assert, mockHost, mount, stored, test, type MockHost, type MockRequests, type TestPanel } from 'orca/testing'
-import { NO_BOARDS } from './issues'
+import { NO_BOARDS, sessionsFor } from './issues'
 import type { JsonValue } from 'orca'
-import type { AgentSession, BoardFields, Issue, IssueList, ProjectRef, Session } from './protocol'
+import type { BoardFields, Issue, IssueList, ProjectRef, Session } from './protocol'
 import * as panel from './panel'
 
 // A section header, by its exact title.
@@ -366,10 +366,16 @@ test('Start sends the issue to the worker and shows its session, worktree and br
   await view.unmount()
 })
 
-test('a working subagent shows under its parent session and opens its own session; the issue shows activity while it works', async () => {
-  const review: AgentSession = { key: 'tab2:leaf2', title: 'swe-review 159', agent: 'codex', chat: false, working: true }
-  const idle = { ...SESSION.agents[0]!, working: false }
-  let sessions: Record<number, Session> = { 159: { ...SESSION, agents: [{ ...idle, subagents: [review] }] } }
+test('working subagents open their own sessions and keep issue activity when an ancestor stops working', async () => {
+  const review = { paneKey: 'tab2:leaf2', parentPaneKey: 'tab1:leaf1', conversationName: 'swe-review 159', agentType: 'codex', state: 'working' }
+  const child = { paneKey: 'tab3:leaf3', parentPaneKey: review.paneKey, conversationName: 'Check theme contrast', state: 'working' }
+  const agents = [{ paneKey: 'tab1:leaf1', conversationName: 'Saved theme fix', state: 'done' }, review, child]
+  const list = JSON.stringify({ result: { worktrees: [{
+    id: SESSION.worktreeId, projectId: PROJECT.id, linkedIssue: 159,
+    displayName: SESSION.name, branch: SESSION.branch, path: SESSION.path
+  }] } })
+  const readSessions = () => sessionsFor(PROJECT.id, list, JSON.stringify({ result: { worktrees: [{ worktreeId: SESSION.worktreeId, agents }] } }))
+  let sessions = readSessions()
   const opened: unknown[] = []
   const view = await open({
     host: worker({
@@ -380,17 +386,29 @@ test('a working subagent shows under its parent session and opens its own sessio
   })
   const activity = () => view.find({ label: 'Agent working on #159' })
   assert.ok(view.find({ type: 'Text', text: 'swe-review 159' }))
+  assert.ok(view.find({ type: 'Text', text: child.conversationName }))
   assert.ok(activity())
   await view.press({ testId: 'session:tab2:leaf2' })
   assert.deepEqual(opened, [{ worktreeId: SESSION.worktreeId, path: SESSION.path, key: 'tab2:leaf2' }])
 
-  // Once the review finishes and nothing else works on the issue, the activity icon goes.
-  sessions = { 159: { ...SESSION, agents: [idle] } }
+  // A waiting review drops off with its subtree, but its working child keeps the issue active.
+  review.state = 'waiting'
+  sessions = readSessions()
+  await panel.checkActiveProject()
+  await view.settled()
+  assert.equal(view.find({ type: 'Text', text: review.conversationName }), null)
+  assert.equal(view.find({ type: 'Text', text: child.conversationName }), null)
+  const stillActive = activity()
+
+  // Once every agent stops working, the activity icon goes.
+  child.state = 'done'
+  sessions = readSessions()
   await panel.checkActiveProject()
   await view.settled()
   const gone = view.find({ type: 'Text', text: 'swe-review 159' })
   const idleActivity = activity()
   await view.unmount()
+  assert.ok(stillActive)
   assert.equal(gone, null)
   assert.equal(idleActivity, null)
 })

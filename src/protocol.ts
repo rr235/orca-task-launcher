@@ -43,7 +43,15 @@ export type AgentSession = {
   subagents?: AgentSession[]
 }
 /** The Orca worktree already linked to an issue, its branch, and the agent sessions running in it. */
-export type Session = { worktreeId: string; name: string; branch: string | null; path: string | null; agents: AgentSession[] }
+export type Session = {
+  worktreeId: string
+  name: string
+  branch: string | null
+  path: string | null
+  agents: AgentSession[]
+  /** Includes working descendants whose parent rows are hidden. Missing in older cached lists. */
+  working?: boolean
+}
 
 /** What the panel shows: the focused workspace's project, its open issues and their worktrees. */
 export type IssueList =

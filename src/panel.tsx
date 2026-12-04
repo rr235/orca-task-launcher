@@ -561,7 +561,7 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
   const d = read(display)
   const labels = d.labels ? issue.labels : []
   const fields = shown.filter((field) => values[field])
-  const active = anyWorking(session?.agents ?? [])
+  const active = session?.working ?? anyWorking(session?.agents ?? [])
   return (
     <Box>
       <Stack gap="xs">
