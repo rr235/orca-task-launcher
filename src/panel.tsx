@@ -593,7 +593,7 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
               <Box shrink={false}>
                 <IconButton
                   size="xs"
-                  variant="ghost"
+                  variant="solid"
                   tone="accent"
                   icon="play"
                   label={`Start #${issue.number}`}
@@ -625,6 +625,8 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
             {error}
           </Text>
         ) : null}
+        {/* Session rows end in a ListItem's padding; any other last line gets the same room above the separator. */}
+        {session?.agents?.length && !error ? null : <Box height={CARD_END_PX} />}
       </Stack>
     </Box>
   )
@@ -702,6 +704,10 @@ const ICON_INSET_PX = 7
 
 // Space below an open section's content, setting it apart from the next: well past the largest gap Orca offers.
 const SECTION_SPACE_PX = 24
+// The space under each issue's separator, before the next issue.
+const ISSUE_SPACE_PX = 24
+// The room under an issue's last line when it is not a session row, matching a session row's own padding.
+const CARD_END_PX = 6
 
 // A section header like Power Sessions': an arrow that points right when closed and down when open,
 // then the section's icon and muted title, and while open a one-line description above the content.
@@ -980,13 +986,14 @@ function PanelBody() {
           No issues match these filters.
         </Text>
       ) : (
-        // Issues are a plain list, each with a separator under it, instead of bordered cards.
-        <Stack gap="md">
+        // Issues are a plain list, each with a separator close under it and wider space below, instead of bordered cards.
+        <Stack gap="none">
           {visible.map((issue) => (
-            <>
+            <Stack gap="xs">
               <IssueCard project={project} issue={issue} shown={shown} />
               <Separator />
-            </>
+              <Box height={ISSUE_SPACE_PX} />
+            </Stack>
           ))}
         </Stack>
       )}
