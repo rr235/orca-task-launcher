@@ -433,8 +433,8 @@ test('display fields choose the labels and board fields each card shows', async 
   assert.ok(view.find({ text: 'M' }))
   assert.equal(view.find({ text: 'High' }), null)
   await view.press(arrow('Display fields'))
-  await view.toggle({ testId: 'display:Priority' })
-  await view.toggle({ testId: 'display:Size' })
+  await view.toggle({ testId: 'display:field:Priority' })
+  await view.toggle({ testId: 'display:field:Size' })
   await view.toggle({ testId: 'display:Labels' })
   assert.ok(view.find({ text: 'High' }))
   assert.equal(view.find({ text: 'M' }), null)
@@ -443,13 +443,23 @@ test('display fields choose the labels and board fields each card shows', async 
   await view.unmount()
 })
 
-test('a display field colour square picks the colour its chips show in', async () => {
-  const view = await open({ host: host(READY).host })
-  const labelTone = () => view.findAll({ type: 'Box', text: 'ui' }).find((e) => e.props.radius === 'sm')?.props.background
-  assert.equal(labelTone(), 'accent')
+test('label and board field colours stay independent and survive reopening', async () => {
+  const board = { ...BOARDS, fields: [...BOARDS.fields, 'Labels'], values: { 159: { ...BOARDS.values[159], Labels: 'Board value' } } }
+  const h = host(READY, STARTED, board).host
+  let view = await open({ host: h, persisted: { plugin: { display: { labels: true, fields: ['Size', 'Labels'] } } } })
+  const tone = (text: string) => view.findAll({ type: 'Box', text }).find((e) => e.props.background)?.props.background
+  const initialLabelTone = tone('ui')
   await view.press(arrow('Display fields'))
+  await view.press({ testId: 'color:field:Labels:danger' })
+  assert.equal(tone('ui'), initialLabelTone)
   await view.press({ testId: 'color:Labels:warning' })
-  assert.equal(labelTone(), 'warning')
+  assert.equal(tone('ui'), 'warning')
+  assert.equal(tone('Board value'), 'danger')
+  const persisted = { plugin: view.persisted.plugin }
+  await view.unmount()
+  view = await open({ host: h, persisted })
+  assert.equal(tone('ui'), 'warning')
+  assert.equal(tone('Board value'), 'danger')
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

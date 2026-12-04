@@ -49,8 +49,8 @@ const ME = '*me'
 type ReadyIssueList = Extract<IssueList, { kind: 'ready' }>
 type CachedList = { list: ReadyIssueList; boards: BoardFields }
 type Filters = { status: string; assignee: string; label: string; author: string; milestone: string; type: string }
-// `colors` holds the chip tone each display field was given; older saved settings have none.
-type Display = { labels: boolean; fields: string[]; colors?: Record<string, Tone> }
+// Board field colours and the built-in labels colour are separate; older saved settings have neither.
+type Display = { labels: boolean; fields: string[]; colors?: Record<string, Tone>; labelColor?: Tone }
 type Sections = { template: boolean; display: boolean; filter: boolean }
 
 const NO_FILTERS: Filters = { status: ANY, assignee: ANY, label: ANY, author: ANY, milestone: ANY, type: ANY }
@@ -389,15 +389,19 @@ function options(first: Option[], values: (string | null)[], current: string, or
 
 // The chip tones a display field can pick from, in the order its squares show. Labels start accent, board fields success.
 const CHIP_TONES: readonly Tone[] = ['accent', 'success', 'warning', 'danger', 'neutral']
-const LABELS_FIELD = 'Labels'
-
-function chipTone(d: Display, field: string): Tone {
-  const tone = d.colors?.[field]
-  return tone && CHIP_TONES.includes(tone) ? tone : field === LABELS_FIELD ? 'accent' : 'success'
+function chipTone(d: Display, field: string | null): Tone {
+  // Previously the built-in labels colour shared the board field's "Labels" key.
+  const tone = field === null ? d.labelColor ?? d.colors?.Labels : d.colors?.[field]
+  return tone && CHIP_TONES.includes(tone) ? tone : field === null ? 'accent' : 'success'
 }
 
-function setChipTone(field: string, tone: Tone): void {
-  update(display, (d) => ({ ...d, colors: { ...d.colors, [field]: tone } }))
+function setChipTone(field: string | null, tone: Tone): void {
+  update(display, (d) => ({
+    ...d,
+    // Capture the legacy labels colour before a board field named Labels can overwrite it.
+    labelColor: field === null ? tone : chipTone(d, null),
+    ...(field === null ? {} : { colors: { ...d.colors, [field]: tone } })
+  }))
 }
 
 // A GitHub label or a board field's value as a tinted chip with small rounded corners; a Badge is always fully rounded.
@@ -561,7 +565,7 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
           </Box>
           {labels.length || fields.length ? (
             <Row gap="xs" align="center" wrap>
-              {labels.map((label) => chip(label, chipTone(d, LABELS_FIELD)))}
+              {labels.map((label) => chip(label, chipTone(d, null)))}
               {fields.map((field) => chip(values[field]!, chipTone(d, field)))}
             </Row>
           ) : null}
@@ -592,17 +596,15 @@ function DisplayFields({ boardFields }: { boardFields: string[] }) {
     // One field per row: five colour squares do not fit in half the panel's width.
     <Stack gap="none">
       <DisplayToggle
-        name={LABELS_FIELD}
+        field={null}
         checked={d.labels}
-        tone={chipTone(d, LABELS_FIELD)}
         onChange={(checked) => update(display, (v) => ({ ...v, labels: checked }))}
       />
       {/* Board fields, when the project has a board, are listed like Labels: no heading of their own. */}
       {boardFields.map((field) => (
         <DisplayToggle
-          name={field}
+          field={field}
           checked={d.fields.includes(field)}
-          tone={chipTone(d, field)}
           onChange={(checked) => toggleField(field, checked, boardFields)}
         />
       ))}
@@ -615,12 +617,15 @@ const SWATCH_PX = 14
 const FIELD_NAME_PX = 72
 
 // A Checkbox draws its label in full colour at its own size, so the box has a blank label (Orca refuses
-// an empty one) and a small muted name beside it. Only the box toggles; tests find it by its key, `display:<name>`.
-// After the name, one square per chip tone; pressing one picks it (key `color:<name>:<tone>`).
-function DisplayToggle({ name, checked, tone, onChange }: { name: string; checked: boolean; tone: Tone; onChange: (checked: boolean) => void }) {
+// an empty one) and a small muted name beside it. Only the box toggles; keys distinguish board fields
+// from built-in labels. After the name, one square per chip tone; pressing one picks it.
+function DisplayToggle({ field, checked, onChange }: { field: string | null; checked: boolean; onChange: (checked: boolean) => void }) {
+  const name = field ?? 'Labels'
+  const id = field === null ? 'Labels' : `field:${field}`
+  const tone = chipTone(read(display), field)
   return (
     <Row gap="none" align="center">
-      <Checkbox key={`display:${name}`} label=" " checked={checked} onChange={onChange} />
+      <Checkbox key={`display:${id}`} label=" " checked={checked} onChange={onChange} />
       <Box width={FIELD_NAME_PX} minWidth={FIELD_NAME_PX} shrink={false}>
         {/* A chosen field's name reads in full colour, an unchosen one muted. */}
         {checked ? (
@@ -635,7 +640,7 @@ function DisplayToggle({ name, checked, tone, onChange }: { name: string; checke
       </Box>
       {CHIP_TONES.map((option) => (
         <List>
-          <ListItem key={`color:${name}:${option}`} onPress={() => setChipTone(name, option)}>
+          <ListItem key={`color:${id}:${option}`} onPress={() => setChipTone(field, option)}>
             {/* Each square is its tone's tint; only the picked one has a border, in its own tone
                 (neutral's tone border is near the card's colour, so it takes the plain hairline). */}
             <Box
