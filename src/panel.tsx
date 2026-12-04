@@ -434,17 +434,29 @@ function Icon({ src, alt, px }: { src: string; alt: string; px: number }) {
 }
 
 /**
- * An agent session as Orca's sidebar shows it: the agent's icon and the session's name. The whole row
- * opens the session; its key, `session:<pane key>`, is what tests find it by. `details`, the session's
- * worktree and branch, sit inside the last agent's row, close under its name instead of a ListItem's padding away.
+ * An agent session as Orca's sidebar shows it: the agent's icon and the session's name, set in by `indent`
+ * when it is a subagent. The whole row opens the session; its key, `session:<pane key>`, is what tests find
+ * it by. `details`, the session's worktree and branch, sit inside the last row, close under the top-level
+ * names instead of a ListItem's padding away.
  */
-function SessionLine({ session, agent, details }: { session: Session; agent: AgentSession; details?: OrcaNode }) {
+function SessionLine({
+  session,
+  agent,
+  indent,
+  details
+}: {
+  session: Session
+  agent: AgentSession
+  indent: number
+  details?: OrcaNode
+}) {
   const icon = agentIcon(agent.agent)
   return (
     <List>
       <ListItem key={`session:${agent.key}`} onPress={() => openSession(session, agent)}>
         <Box gap="xs" minWidth={0}>
           <Box direction="row" align="center" gap="xs" minWidth={0}>
+            {indent ? <Box width={indent} minWidth={indent} shrink={false} /> : null}
             {icon ? <Icon src={icon} alt={agentLabel(agent.agent ?? 'agent')} px={AGENT_ICON_PX} /> : null}
             {/* Only a working session's name reads in neutral; the rest are muted. */}
             <Box grow minWidth={0}>
@@ -499,7 +511,17 @@ function DetailLine({ icons, text }: { icons: (keyof typeof DETAIL_ALT)[]; text:
   )
 }
 
-// A session's agents, its worktree and branch under the last of them; a session with no agents shows them alone.
+// An agent session followed by the subagents it started, each level set in under its parent's name.
+function sessionRows(agents: AgentSession[], depth = 0): { agent: AgentSession; depth: number }[] {
+  return agents.flatMap((agent) => [{ agent, depth }, ...sessionRows(agent.subagents ?? [], depth + 1)])
+}
+
+// Whether any agent in the session, or a subagent it started, is mid-turn.
+function anyWorking(agents: AgentSession[]): boolean {
+  return agents.some((agent) => agent.working || anyWorking(agent.subagents ?? []))
+}
+
+// A session's agents and their subagents, its worktree and branch under the last row; a session with no agents shows them alone.
 function SessionBlock({ session }: { session: Session }) {
   const agents = session.agents ?? []
   // A branch named like its worktree shares the worktree's line.
@@ -515,10 +537,16 @@ function SessionBlock({ session }: { session: Session }) {
   if (agents.length === 0) {
     return <Box paddingX="sm">{details}</Box>
   }
+  const rows = sessionRows(agents)
   return (
     <Stack gap="none">
-      {agents.map((agent, i) => (
-        <SessionLine session={session} agent={agent} details={i === agents.length - 1 ? details : undefined} />
+      {rows.map(({ agent, depth }, i) => (
+        <SessionLine
+          session={session}
+          agent={agent}
+          indent={depth * DETAIL_INDENT_PX}
+          details={i === rows.length - 1 ? details : undefined}
+        />
       ))}
     </Stack>
   )
@@ -533,6 +561,7 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
   const d = read(display)
   const labels = d.labels ? issue.labels : []
   const fields = shown.filter((field) => values[field])
+  const active = anyWorking(session?.agents ?? [])
   return (
     <Box>
       <Stack gap="xs">
@@ -549,7 +578,18 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
                 {issue.title}
               </Text>
             </Box>
-            {session || busy ? null : (
+            {/* Start's corner shows activity instead while an agent, or a subagent it started, works on the issue. */}
+            {active ? (
+              <Box shrink={false}>
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  icon="activity"
+                  label={`Agent working on #${issue.number}`}
+                  tooltip="Agent working"
+                />
+              </Box>
+            ) : session || busy ? null : (
               <Box shrink={false}>
                 <IconButton
                   size="xs"

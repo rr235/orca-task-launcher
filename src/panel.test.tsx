@@ -2,7 +2,7 @@
 import { assert, mockHost, mount, stored, test, type MockHost, type MockRequests, type TestPanel } from 'orca/testing'
 import { NO_BOARDS } from './issues'
 import type { JsonValue } from 'orca'
-import type { BoardFields, Issue, IssueList, ProjectRef, Session } from './protocol'
+import type { AgentSession, BoardFields, Issue, IssueList, ProjectRef, Session } from './protocol'
 import * as panel from './panel'
 
 // A section header, by its exact title.
@@ -364,6 +364,35 @@ test('Start sends the issue to the worker and shows its session, worktree and br
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   await view.unmount()
+})
+
+test('a working subagent shows under its parent session and opens its own session; the issue shows activity while it works', async () => {
+  const review: AgentSession = { key: 'tab2:leaf2', title: 'swe-review 159', agent: 'codex', chat: false, working: true }
+  const idle = { ...SESSION.agents[0]!, working: false }
+  let sessions: Record<number, Session> = { 159: { ...SESSION, agents: [{ ...idle, subagents: [review] }] } }
+  const opened: unknown[] = []
+  const view = await open({
+    host: worker({
+      'project.active': () => at(PROJECT, sessions),
+      'issues.load': () => ({ ...READY, sessions }),
+      'session.focus': (input: unknown) => (opened.push(input), null)
+    })
+  })
+  const activity = () => view.find({ label: 'Agent working on #159' })
+  assert.ok(view.find({ type: 'Text', text: 'swe-review 159' }))
+  assert.ok(activity())
+  await view.press({ testId: 'session:tab2:leaf2' })
+  assert.deepEqual(opened, [{ worktreeId: SESSION.worktreeId, path: SESSION.path, key: 'tab2:leaf2' }])
+
+  // Once the review finishes and nothing else works on the issue, the activity icon goes.
+  sessions = { 159: { ...SESSION, agents: [idle] } }
+  await panel.checkActiveProject()
+  await view.settled()
+  const gone = view.find({ type: 'Text', text: 'swe-review 159' })
+  const idleActivity = activity()
+  await view.unmount()
+  assert.equal(gone, null)
+  assert.equal(idleActivity, null)
 })
 
 test('a renamed session shows its new name without a workspace event', async () => {

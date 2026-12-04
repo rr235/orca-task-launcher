@@ -29,8 +29,19 @@ export type BoardFields = {
   /** Each issue's values on the boards, by issue number and field name. */
   values: Record<number, Record<string, string>>
 }
-/** A top-level agent session: `key` is its Orca pane, `title` its name as Orca shows it, `chat` whether it runs in a chat tab, `working` whether the agent is mid-turn. */
-export type AgentSession = { key: string; title: string; agent: string | null; chat: boolean; working: boolean }
+/**
+ * An agent session: `key` is its Orca pane, `title` its name as Orca shows it, `chat` whether it runs in a chat tab,
+ * `working` whether the agent is mid-turn, and `subagents` the sessions it started that are still working.
+ */
+export type AgentSession = {
+  key: string
+  title: string
+  agent: string | null
+  chat: boolean
+  working: boolean
+  /** Missing in lists cached before subagents were tracked. */
+  subagents?: AgentSession[]
+}
 /** The Orca worktree already linked to an issue, its branch, and the agent sessions running in it. */
 export type Session = { worktreeId: string; name: string; branch: string | null; path: string | null; agents: AgentSession[] }
 

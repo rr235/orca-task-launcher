@@ -41,8 +41,9 @@ const ps = (activeId: string | null) =>
           worktreeId: ID_42,
           isActive: activeId === ID_42,
           agents: [
-            // A review the main session delegated is listed first and is not the issue's session.
+            // Reviews the main session delegated are listed first: the one still working nests under it, the finished one drops off.
             { paneKey: 'tab2:leaf2', parentPaneKey: 'structured-agent-session-s1:leaf1', agentType: 'codex', conversationName: 'swe-review #42' },
+            { paneKey: 'tab5:leaf5', parentPaneKey: 'structured-agent-session-s1:leaf1', agentType: 'codex', state: 'working', conversationName: 'swe-review #43' },
             { paneKey: 'structured-agent-session-s1:leaf1', parentPaneKey: null, agentType: 'claude', state: 'working', conversationName: ' Add dark mode toggle ' },
             { paneKey: 'tab3:leaf3', agentType: 'codex', prompt: 'Complete   https://github.com/acme/web/issues/42' },
             { paneKey: 'tab4:leaf4', agentType: 'codex', hasLivePty: false, conversationName: 'Closed terminal' }
@@ -96,7 +97,7 @@ test('the active project is the project of the worktree selected in the sidebar'
   assert.equal(activeProjectId(ps(null), list), null)
 })
 
-test('each live worktree linked to an issue of the project becomes its session, with its branch and open top-level agents', () => {
+test('each live worktree linked to an issue of the project becomes its session, with its branch, open top-level agents and working subagents', () => {
   assert.deepEqual(sessionsFor('github:acme/web', list, ps(null)), {
     42: {
       worktreeId: ID_42,
@@ -104,8 +105,15 @@ test('each live worktree linked to an issue of the project becomes its session, 
       branch: 'issue-42-add-dark-mode',
       path: '/work/issue-42-add-dark-mode',
       agents: [
-        { key: 'structured-agent-session-s1:leaf1', title: 'Add dark mode toggle', agent: 'claude', chat: true, working: true },
-        { key: 'tab3:leaf3', title: 'Complete https://github.com/acme/web/issues/42', agent: 'codex', chat: false, working: false }
+        {
+          key: 'structured-agent-session-s1:leaf1',
+          title: 'Add dark mode toggle',
+          agent: 'claude',
+          chat: true,
+          working: true,
+          subagents: [{ key: 'tab5:leaf5', title: 'swe-review #43', agent: 'codex', chat: false, working: true, subagents: [] }]
+        },
+        { key: 'tab3:leaf3', title: 'Complete https://github.com/acme/web/issues/42', agent: 'codex', chat: false, working: false, subagents: [] }
       ]
     }
   })

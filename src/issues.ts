@@ -55,17 +55,24 @@ function titleOf(agent: AgentRow, worktree: string): string {
   )
 }
 
-/** The worktree's top-level agent sessions whose terminal or chat is still open. */
+/**
+ * The worktree's top-level agent sessions whose terminal or chat is still open, each with the sessions it
+ * started that are still working, such as a review it delegated. A finished subagent drops off.
+ */
 function agentSessions(agents: AgentRow[], worktree: string): AgentSession[] {
-  return agents
-    .filter((a): a is AgentRow & { paneKey: string } => Boolean(a.paneKey) && !a.parentPaneKey && a.hasLivePty !== false)
-    .map((a) => ({
-      key: a.paneKey,
-      title: titleOf(a, worktree),
-      agent: a.agentType ?? null,
-      chat: a.paneKey.startsWith(CHAT_PANE),
-      working: a.state === 'working'
-    }))
+  const open = agents.filter((a): a is AgentRow & { paneKey: string } => Boolean(a.paneKey) && a.hasLivePty !== false)
+  const sessionsUnder = (parent: string | null): AgentSession[] =>
+    open
+      .filter((a) => (a.parentPaneKey ?? null) === parent && (parent === null || a.state === 'working'))
+      .map((a) => ({
+        key: a.paneKey,
+        title: titleOf(a, worktree),
+        agent: a.agentType ?? null,
+        chat: a.paneKey.startsWith(CHAT_PANE),
+        working: a.state === 'working',
+        subagents: sessionsUnder(a.paneKey)
+      }))
+  return sessionsUnder(null)
 }
 
 /** The live worktree linked to each issue of the project, its branch and the agent sessions in it. */
