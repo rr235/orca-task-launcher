@@ -52,6 +52,8 @@ export type Session = {
   agents: AgentSession[]
   /** Includes working descendants whose parent rows are hidden. Missing in older cached lists. */
   working?: boolean
+  /** A working session's pane, including one hidden beneath a waiting parent, or null when none is open. Missing in older cached lists. */
+  workingKey?: string | null
 }
 
 /** What the panel shows: the focused workspace's project, its open issues and their worktrees. */

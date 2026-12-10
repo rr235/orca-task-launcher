@@ -3,6 +3,7 @@ import { assert, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 import {
   activeProjectId,
+  agentIcon,
   loadErrorMessage,
   createArgs,
   BOARDS_QUERY,
@@ -114,6 +115,7 @@ test('each live worktree linked to an issue of the project becomes its session, 
       name: 'issue-42-add-dark-mode',
       branch: 'issue-42-add-dark-mode',
       working: true,
+      workingKey: 'tab5:leaf5',
       agents: [
         {
           key: 'structured-agent-session-s1:leaf1',
@@ -405,4 +407,17 @@ test('the panel and the files it imports use no Node modules, which its frame ca
   }
   visit('panel.tsx')
   assert.ok(seen.has('issues.ts') && seen.has('protocol.ts'))
+})
+
+test('an agent at work has its icon in colour, and every icon ships with the plugin', () => {
+  assert.equal(agentIcon('claude', 'dark', true), 'assets/agents/claude.png')
+  assert.equal(agentIcon('claude', 'dark', false), 'assets/agents/claude-dark.png')
+  assert.equal(agentIcon('gemini', 'dark', true), null)
+  for (const agent of ['claude', 'codex']) {
+    for (const scheme of ['dark', 'light']) {
+      for (const working of [true, false]) {
+        readFileSync(new URL(`../${agentIcon(agent, scheme, working)}`, import.meta.url))
+      }
+    }
+  }
 })
