@@ -28,6 +28,8 @@ export type BoardFields = {
   states: string[]
   /** Each issue's values on the boards, by issue number and field name. */
   values: Record<number, Record<string, string>>
+  /** The values of the oldest issues are left out: past the page limit, the deadline or the answer size. */
+  truncated?: boolean
 }
 /**
  * An agent session: `key` is its Orca pane, `title` its name as Orca shows it, `chat` whether it runs in a chat tab,
@@ -64,6 +66,10 @@ export type IssueList =
       sessions: Record<number, Session>
       /** The GitHub login `gh` is signed in as, for "Assigned to me". */
       viewer: string | null
+      /** The repo has more open issues than the worker loads; the oldest are left out. Unset in older caches. */
+      truncated?: boolean
+      /** Panel only: the cached first issues of a longer list, shown while the full list loads. */
+      partial?: boolean
     }
 
 declare module 'orca' {

@@ -1,6 +1,6 @@
 // Pure reads of the `orca` and `gh` CLI output the issue list is built from, and the worktree create
 // command a Start runs. The worker does the I/O; everything here is testable without it.
-import type { AgentSession, BoardFields, Issue, Session } from './protocol'
+import type { AgentSession, BoardFields, Issue, IssueList, Session } from './protocol'
 
 type WorktreeRow = {
   id?: string
@@ -119,11 +119,20 @@ export const agentIcon = (agent: string | null): string | null => (agent && AGEN
 // The issues come from the repo alone. Project boards are optional and load separately: BOARDS_QUERY
 // needs the `read:project` scope and boards to exist, and the issues never wait on it.
 
-/** A repo's open issues with what the panel shows and filters by, and the signed-in login. */
-export const ISSUES_QUERY = `query($owner: String!, $name: String!) {
+// GitHub returns at most 100 issues per request, so both queries page through the open issues with
+// `$cursor`. A page takes a second or two. The panel waits a minute for an answer, so paging stops
+// at MAX_PAGES or once LOAD_DEADLINE_MS have passed: with gh's own 15 s per call, the worker
+// answers before the panel stops waiting.
+export const PAGE_SIZE = 100
+export const MAX_PAGES = 20
+export const LOAD_DEADLINE_MS = 40000
+
+/** One page of a repo's open issues with what the panel shows and filters by, and the signed-in login. */
+export const ISSUES_QUERY = `query($owner: String!, $name: String!, $cursor: String) {
   viewer { login }
   repository(owner: $owner, name: $name) {
-    issues(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+    issues(states: OPEN, first: ${PAGE_SIZE}, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         number
         title
@@ -138,10 +147,11 @@ export const ISSUES_QUERY = `query($owner: String!, $name: String!) {
   }
 }`
 
-/** The same issues' values on the owner's project boards, and those boards' fields and Status options. */
-export const BOARDS_QUERY = `query($owner: String!, $name: String!) {
+/** One page of the same issues' values on the owner's project boards, and those boards' fields and Status options. */
+export const BOARDS_QUERY = `query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
-    issues(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+    issues(states: OPEN, first: ${PAGE_SIZE}, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         number
         projectItems(first: 10) {
@@ -224,7 +234,10 @@ type GqlResponse = {
   errors?: { message?: string }[]
   data?: {
     viewer?: { login?: string } | null
-    repository?: { issues?: { nodes?: (GqlIssue | null)[] }; owner?: { projectsV2?: { nodes?: GqlBoard[] } } }
+    repository?: {
+      issues?: { pageInfo?: { hasNextPage?: boolean; endCursor?: string | null }; nodes?: (GqlIssue | null)[] }
+      owner?: { projectsV2?: { nodes?: GqlBoard[] } }
+    }
   }
 }
 
@@ -269,11 +282,53 @@ function dataOf(json: string): NonNullable<GqlResponse['data']> & { repository: 
   return response.data as ReturnType<typeof dataOf>
 }
 
+/** The cursor of the page after this one, or null on the last page or a response without pageInfo. */
+export function nextCursor(json: string): string | null {
+  const pageInfo = dataOf(json).repository.issues.pageInfo
+  return pageInfo?.hasNextPage && pageInfo.endCursor ? pageInfo.endCursor : null
+}
+
+/** Arguments for `gh api graphql`: one page of a paged query of the repo's issues, the first without a cursor. */
+export function graphqlArgs(repo: string, query: string, cursor: string | null): string[] {
+  const [owner, name] = repo.split('/')
+  return ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, ...(cursor ? ['-f', `cursor=${cursor}`] : []), '-f', `query=${query}`]
+}
+
+export type Pages = { pages: string[]; truncated: boolean }
+
+/**
+ * Every page of ISSUES_QUERY or BOARDS_QUERY, fetched in turn from the first. A page with errors
+ * rejects at once: the panel never shows part of the list as if it were all. Past `maxPages`, or
+ * once `deadlineMs` have passed, the rest is left out and `truncated` says so.
+ */
+export async function fetchPages(
+  fetchPage: (cursor: string | null) => Promise<string>,
+  { maxPages = MAX_PAGES, deadlineMs = LOAD_DEADLINE_MS, now = Date.now }: { maxPages?: number; deadlineMs?: number; now?: () => number } = {}
+): Promise<Pages> {
+  const pages: string[] = []
+  const started = now()
+  let cursor: string | null = null
+  do {
+    if (pages.length === maxPages || (pages.length > 0 && now() - started > deadlineMs)) {
+      return { pages, truncated: true }
+    }
+    const page = await fetchPage(cursor)
+    pages.push(page)
+    cursor = nextCursor(page)
+  } while (cursor)
+  return { pages, truncated: false }
+}
+
 export const NO_BOARDS: BoardFields = { fields: [], states: [], values: {} }
 
-/** The open boards' own fields and states, and each issue's values on them, from BOARDS_QUERY. */
-export function parseBoards(json: string): BoardFields {
-  const repository = dataOf(json).repository
+/** The open boards' own fields and states, and each issue's values on them, from the pages of BOARDS_QUERY. */
+export function parseBoards(pages: string[]): BoardFields {
+  const repositories = pages.map((json) => dataOf(json).repository)
+  const repository = repositories[0]
+  if (!repository) {
+    return NO_BOARDS
+  }
+  // Every page carries the boards; the first one's are used.
   const boards = (repository.owner?.projectsV2?.nodes ?? []).filter((b) => b && !b.closed)
   const fields = [
     ...new Set(
@@ -285,7 +340,7 @@ export function parseBoards(json: string): BoardFields {
   const own = new Set(fields)
   const boardIds = new Set(boards.flatMap((b) => (b?.id ? [b.id] : [])))
   const values: Record<number, Record<string, string>> = {}
-  for (const issue of repository.issues.nodes) {
+  for (const issue of repositories.flatMap((r) => r.issues.nodes)) {
     if (issue?.number) {
       values[issue.number] = fieldsOf(issue, own, boardIds)
     }
@@ -293,10 +348,12 @@ export function parseBoards(json: string): BoardFields {
   return { fields, states: [...new Set(boards.flatMap((b) => names(b?.field?.options)))], values }
 }
 
-/** The repo's open issues and the signed-in login, from ISSUES_QUERY. */
-export function parseRepoIssues(json: string): { issues: Issue[]; viewer: string | null } {
-  const data = dataOf(json)
-  const issues = data.repository.issues.nodes.flatMap((issue): Issue[] => {
+/** The repo's open issues and the signed-in login, from the pages of ISSUES_QUERY. */
+export function parseRepoIssues(pages: string[]): { issues: Issue[]; viewer: string | null } {
+  // The cursor is a position in the creation order, not an offset: an issue opened or closed while
+  // the pages load moves no other issue onto a second page.
+  const data = pages.map(dataOf)
+  const issues = data.flatMap((page) => page.repository.issues.nodes).flatMap((issue): Issue[] => {
     if (!issue?.number || !issue.title || !issue.url) {
       return []
     }
@@ -313,7 +370,7 @@ export function parseRepoIssues(json: string): { issues: Issue[]; viewer: string
       }
     ]
   })
-  return { issues, viewer: data.viewer?.login ?? null }
+  return { issues, viewer: data[0]?.viewer?.login ?? null }
 }
 
 const AGENT_LABELS: Record<string, string> = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini' }
@@ -353,4 +410,63 @@ export function createArgs(input: {
     '--json'
   ]
   return input.agent ? [...args, '--agent', input.agent, '--prompt', input.prompt] : args
+}
+
+/**
+ * Runs `load` once per key at a time: a caller that asks while a load for the same key is still
+ * running gets that load's answer instead of starting another round of paged `gh` calls.
+ */
+export function shareInFlight<T>(load: (key: string) => Promise<T>): (key: string) => Promise<T> {
+  const running = new Map<string, Promise<T>>()
+  return (key) => {
+    const existing = running.get(key)
+    if (existing) {
+      return existing
+    }
+    const pending = load(key).finally(() => running.delete(key))
+    running.set(key, pending)
+    return pending
+  }
+}
+
+// Orca refuses a worker answer of 1 MiB of JSON or more. A long list of long titles and many labels
+// can come near it, so an answer keeps a margin below.
+export const MAX_REPLY_BYTES = 900 * 1024
+
+// TextEncoder, not Buffer: the panel imports this file too, and its frame has no Node modules.
+const encoder = new TextEncoder()
+const bytesOf = (value: unknown): number => encoder.encode(JSON.stringify(value)).length
+
+/** The ready list, without its oldest issues past what one answer can carry; `truncated` then says so. */
+export function fitList<T extends Extract<IssueList, { kind: 'ready' }>>(list: T, maxBytes = MAX_REPLY_BYTES): T {
+  let size = bytesOf(list)
+  if (size <= maxBytes) {
+    return list
+  }
+  const issues = [...list.issues]
+  // Each issue costs its JSON and a comma; the truncated flag a few bytes more.
+  size += 20
+  while (issues.length && size > maxBytes) {
+    size -= bytesOf(issues.pop()) + 1
+  }
+  return { ...list, issues, truncated: true }
+}
+
+/** The board fields, without the values of the oldest issues past what one answer can carry; `truncated` then says so. */
+export function fitBoards(board: BoardFields, maxBytes = MAX_REPLY_BYTES): BoardFields {
+  let size = bytesOf(board)
+  if (size <= maxBytes) {
+    return board
+  }
+  const values = { ...board.values }
+  // The truncated flag costs a few bytes more.
+  size += 20
+  for (const number of Object.keys(values).map(Number).sort((a, b) => a - b)) {
+    if (size <= maxBytes) {
+      break
+    }
+    size -= bytesOf({ [number]: values[number] }) - 1
+    delete values[number]
+  }
+  return { ...board, values, truncated: true }
 }

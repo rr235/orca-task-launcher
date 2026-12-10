@@ -72,7 +72,7 @@ Task Launcher runs code on your machine, so Orca asks you to approve it. It:
 - reads your default agent from Orca’s settings
 - fills in your template when an agent starts from the Tasks view (not on Windows)
 
-It shows up to 100 open issues per project.
+It shows all open issues of a project, up to 2,000, and filters across all of them.
 
 ## Development
 

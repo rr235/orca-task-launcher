@@ -528,6 +528,99 @@ test('filters narrow the list, count in the title, and Clear all resets them', a
   await view.unmount()
 })
 
+// A repo with more open issues than one GitHub page: the oldest is #1, assigned to the viewer,
+// and every issue has its own author, so the Author filter has more values than a Select draws.
+const MANY = 600
+const manyIssues: Issue[] = Array.from({ length: MANY }, (_, i) => ({
+  ...BACKLOG,
+  number: MANY - i,
+  title: `Issue number ${MANY - i} with a fairly typical title length`,
+  url: `https://github.com/acme/web/issues/${MANY - i}`,
+  labels: ['bug', 'ui'],
+  assignees: MANY - i === 1 ? ['octocat'] : [],
+  author: `user${i}`
+}))
+const MANY_READY: IssueList = { ...READY, issues: manyIssues }
+const MANY_BOARDS: BoardFields = {
+  ...BOARDS,
+  values: Object.fromEntries(manyIssues.map((i) => [i.number, { Status: 'Backlog', Size: 'M' }]))
+}
+
+test('a long list draws one page of cards at a time, and the filters reach its oldest issue', async () => {
+  const view = await open({ host: host(MANY_READY, MANY_READY, MANY_BOARDS).host })
+  await view.press(arrow('Filter'))
+  // Each card carries its two labels and the Size pill shown by default.
+  assert.equal(view.findAll({ text: 'M' }).length, panel.CARDS_PER_PAGE)
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  assert.equal(view.findAll({ type: 'IconButton', label: /^Start #/ }).length, panel.CARDS_PER_PAGE)
+  assert.ok(view.find({ label: 'Start #600' }))
+  assert.ok(view.find({ text: `Issues 1–100 of ${MANY}` }))
+  await view.press({ text: 'Next' })
+  assert.ok(view.find({ label: 'Start #500' }))
+  assert.equal(view.find({ label: 'Start #600' }), null)
+  assert.ok(view.find({ text: `Issues 101–200 of ${MANY}` }))
+  // Narrowing starts over at the first page, and finds the oldest issue, far past the first 100.
+  await view.select({ label: 'Assignee' }, '*me')
+  assert.ok(view.find({ label: 'Start #1' }))
+  assert.equal(view.findAll({ type: 'IconButton', label: /^Start #/ }).length, 1)
+  assert.equal(view.find({ text: 'Next' }), null)
+  await view.press({ text: 'Clear all' })
+  assert.ok(view.find({ label: 'Start #600' }))
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  await view.unmount()
+})
+
+test('board fields cut short say that the oldest issues miss them', async () => {
+  const view = await open({ host: host(READY, STARTED, { ...BOARDS, truncated: true }).host })
+  assert.ok(view.find({ text: /Board fields did not load for the oldest issues/ }))
+  await view.unmount()
+  const whole = await open({ host: host(READY).host })
+  assert.equal(whole.find({ text: /Board fields did not load/ }), null)
+  await whole.unmount()
+})
+
+test('the cache keeps only the first issues of a long list, and a cut-short list says so', async () => {
+  const view = await open({ host: host({ ...MANY_READY, truncated: true }, MANY_READY, MANY_BOARDS).host })
+  const cached = (view.persisted.plugin.issueLists as Record<string, { list: { issues: Issue[] }; boards: BoardFields }>)['github:acme/web']!
+  assert.equal(cached.list.issues.length, panel.CACHED_ISSUES)
+  assert.equal(Object.keys(cached.boards.values).length, panel.CACHED_ISSUES)
+  assert.ok(view.find({ text: /older ones are left out/ }))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('the cached first issues of a long list say they are not all, until the full list loads', async () => {
+  const first = await open({ host: host(MANY_READY, MANY_READY, MANY_BOARDS).host })
+  const persisted = { plugin: first.persisted.plugin }
+  await first.unmount()
+  const loaded = held<IssueList>()
+  const filterMe = { status: '*any', assignee: '*me', label: '*any', author: '*any', milestone: '*any', type: '*any' }
+  const h = worker({ 'issues.load': () => loaded.promise, 'boardFields.load': () => MANY_BOARDS })
+  const view = await mount(panel, { host: h, persisted: { plugin: { ...persisted.plugin, filters: stored(filterMe, 2) } } })
+  const refreshed = view.emit('workspace.changed', { context: null })
+  // #1, assigned to the viewer, is past the cached first 100.
+  await until(view, () => view.find({ text: /from the last visit until the full list loads/ }))
+  assert.ok(view.find({ text: 'None of these issues match the filters.' }))
+  assert.equal(view.find({ text: 'No issues match these filters.' }), null)
+  loaded.resolve(MANY_READY)
+  await refreshed
+  await until(view, () => view.find({ label: 'Start #1' }))
+  assert.equal(view.find({ text: /from the last visit/ }), null)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('a filter with more values than a Select draws keeps the chosen one', () => {
+  const values = Array.from({ length: 700 }, (_, i) => `user${String(i).padStart(3, '0')}`)
+  const all = panel.options([{ value: '*any', label: 'Anyone' }], values, '*any')
+  assert.equal(all.length, panel.MAX_OPTIONS)
+  const kept = panel.options([{ value: '*any', label: 'Anyone' }], values, '=user699')
+  assert.equal(kept.length, panel.MAX_OPTIONS)
+  assert.deepEqual(kept.at(-1), { value: '=user699', label: 'user699' })
+})
+
 test('reopening shows the cached list and stored template before the project answers', async () => {
   const first = await open({ host: host(READY).host })
   const persisted = { plugin: first.persisted.plugin }
