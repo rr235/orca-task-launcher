@@ -89,7 +89,8 @@ export function sessionsFor(projectId: string, listJson: string, psJson: string)
       name,
       branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,
       agents: agentSessions(worktreeAgents, name),
-      working: worktreeAgents.some((agent) => agent.state === 'working')
+      working: worktreeAgents.some((agent) => agent.state === 'working'),
+      workingKey: worktreeAgents.find((agent) => agent.state === 'working' && agent.paneKey && agent.hasLivePty !== false)?.paneKey ?? null
     }
   }
   return sessions

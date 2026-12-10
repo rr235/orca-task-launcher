@@ -115,6 +115,7 @@ test('each live worktree linked to an issue of the project becomes its session, 
       name: 'issue-42-add-dark-mode',
       branch: 'issue-42-add-dark-mode',
       working: true,
+      workingKey: 'tab5:leaf5',
       agents: [
         {
           key: 'structured-agent-session-s1:leaf1',

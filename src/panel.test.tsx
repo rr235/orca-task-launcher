@@ -397,6 +397,8 @@ test('working subagents open from the activity icon and keep issue activity when
   assert.equal(view.find({ type: 'Text', text: review.conversationName }), null)
   assert.equal(view.find({ type: 'Text', text: child.conversationName }), null)
   const stillActive = activity()
+  await view.press({ label: 'Agent working on #159' })
+  assert.deepEqual(opened.at(-1), { worktreeId: SESSION.worktreeId, key: child.paneKey })
 
   // Once every agent stops working, the activity icon goes.
   child.state = 'done'
@@ -577,6 +579,8 @@ test('the search matches every word in the number, title and labels, on top of t
   const view = await open({ host: worker({ 'project.active': () => at(project), 'issues.load': list }) })
   const type = (text: string) => view.type({ label: 'Search issues' }, text, { replace: true })
   const starts = () => view.findAll({ type: 'IconButton', label: /^Start #/ }).map((e) => e.props.label)
+  await view.press(arrow('Display fields'))
+  await view.toggle({ testId: 'display:Labels' })
   // #250 is past the first page of cards, and a search from a later page shows its matches from the first.
   await view.press({ text: '→' })
   await type('#250 NUMBER  bug')

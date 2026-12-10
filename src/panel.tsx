@@ -360,9 +360,9 @@ async function start(project: ProjectRef, issue: Issue): Promise<void> {
   update(starting, ({ [key]: _, ...rest }) => rest)
 }
 
-function openSession(session: Session, agent: AgentSession): void {
+function openSession(session: Session, key: string): void {
   void plugin
-    .request('session.focus', { worktreeId: session.worktreeId, key: agent.key })
+    .request('session.focus', { worktreeId: session.worktreeId, key })
     .catch(() => set(panelError, 'Could not open the session.'))
 }
 
@@ -529,12 +529,6 @@ function anyWorking(agents: AgentSession[]): boolean {
   return agents.some((agent) => agent.working || anyWorking(agent.subagents ?? []))
 }
 
-// The session's agent at work to open from the issue's activity icon, or its first one when the working one has no row.
-function workingAgent(session: Session | undefined): AgentSession | undefined {
-  const rows = sessionRows(session?.agents ?? [])
-  return (rows.find(({ agent }) => agent.working) ?? rows[0])?.agent
-}
-
 // A session's agents and their subagents, then its worktree and branch; a session with no agents shows those alone.
 function SessionBlock({ session }: { session: Session }) {
   const agents = session.agents ?? []
@@ -576,7 +570,8 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
   const labels = d.labels ? issue.labels : []
   const fields = shown.filter((field) => values[field])
   const active = session?.working ?? anyWorking(session?.agents ?? [])
-  const working = workingAgent(session)
+  // Older caches have no workingKey, but can still open a working agent whose row is visible.
+  const workingKey = session?.workingKey ?? sessionRows(session?.agents ?? []).find(({ agent }) => agent.working)?.agent.key
   return (
     <Box>
       <Stack gap="sm">
@@ -607,7 +602,7 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
                 icon="activity"
                 label={`Agent working on #${issue.number}`}
                 tooltip="Agent working. Opens its session."
-                onPress={session && working ? () => openSession(session, working) : undefined}
+                onPress={session && workingKey ? () => openSession(session, workingKey) : undefined}
               />
             ) : session || busy ? null : (
               <IconButton
