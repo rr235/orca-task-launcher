@@ -1,5 +1,5 @@
 // The Task Launcher panel: the prompt template of the focused workspace's project, which fields each
-// issue card shows, filters, and the project's open issues, each with Start. No build step: Orca
+// issue card shows, filters, a search, and the project's open issues, each with Start. No build step: Orca
 // strips the types and compiles the JSX when it loads. Template edits save to the plugin's storage
 // after a pause, where Start and the hook read them.
 import {
@@ -13,6 +13,7 @@ import {
   env,
   IconButton,
   Image,
+  Input,
   Link,
   List,
   ListItem,
@@ -31,7 +32,6 @@ import {
   Textarea,
   update,
   type JsonValue,
-  type IconName,
   type OrcaNode,
   type PanelContext,
   type Tone
@@ -45,7 +45,7 @@ const SAVE_DELAY_MS = 600
 // the list shows this many cards at a time while the filters run over every loaded issue.
 export const CARDS_PER_PAGE = 100
 // The room between the pager above the list and the first issue.
-const PAGER_SPACE_PX = 12
+const PAGER_SPACE_PX = 20
 // Orca draws a Select of at most 500 options.
 export const MAX_OPTIONS = 500
 // Issues kept per project in the persisted cache, which Orca caps at 256 KiB for all projects
@@ -75,7 +75,9 @@ const display = atom<Display>('display', { labels: true, fields: ['Size'] }, { p
 const filters = atom<Filters>('filters', NO_FILTERS, { persist: 'plugin', version: 2, migrate: () => NO_FILTERS })
 const sections = atom<Sections>('sections', { template: true, display: false, filter: false }, { persist: 'plugin' })
 const issueList = atom<IssueList | null>(null)
-// The page of matching cards shown, from 0: back to the first when the filters or the project change.
+// The search above the issue list, emptied when the project changes.
+const search = atom('')
+// The page of matching cards shown, from 0: back to the first when the filters, the search or the project change.
 const cardPage = atom(0)
 // The shown project's GitHub project board fields: they fill in after the issues and never block them.
 const boards = atom<BoardFields>(NO_BOARDS)
@@ -127,6 +129,7 @@ function showProject(project: ProjectRef | null): void {
     return
   }
   set(cardPage, 0)
+  set(search, '')
   const cached = project ? read(cache)[project.id] : undefined
   const usable = Boolean(project && cached?.list.project.repo === project.repo)
   set(issueList, usable ? cached!.list : null)
@@ -368,6 +371,11 @@ function setFilter(key: keyof Filters, value: string): void {
   set(cardPage, 0)
 }
 
+function setSearch(value: string): void {
+  set(search, value)
+  set(cardPage, 0)
+}
+
 function toggleField(field: string, checked: boolean, boardFields: string[]): void {
   update(display, (d) => ({
     ...d,
@@ -397,6 +405,12 @@ function matches(issue: Issue, values: Record<string, string>, f: Filters, viewe
     (f.milestone === ANY || (issue.milestone === null ? NONE : `=${issue.milestone}`) === f.milestone) &&
     (f.type === ANY || issue.type === f.type.slice(1))
   )
+}
+
+/** Whether the issue's number, title and labels together hold every word of the search, in any case. */
+function matchesSearch(issue: Issue, query: string): boolean {
+  const text = [`#${issue.number}`, issue.title, ...issue.labels].join('\n').toLowerCase()
+  return query.toLowerCase().split(/\s+/).every((word) => text.includes(word))
 }
 
 type Option = { value: string; label: string }
@@ -444,12 +458,12 @@ function chip(text: string, tone: Tone) {
 }
 
 // Icon sizes in pixels: an agent beside a session's name, and a detail icon beside its worktree or branch.
-const AGENT_ICON_PX = 14
+const AGENT_ICON_PX = 12
 const DETAIL_ICON_PX = 12
 // The plugin's rocket beside the project name above the prompt template.
 const PROJECT_ICON_PX = 16
-// The slot a working session's dot sits in, kept on every row.
-const DOT_PX = 16
+// The corner of an issue's card that Start or its activity sits in, as wide as an xs icon button.
+const CORNER_PX = 24
 // How far a session's worktree and branch sit in under its name: past the agent icon, so they line up with the name.
 const DETAIL_INDENT_PX = AGENT_ICON_PX + 4
 
@@ -461,63 +475,29 @@ function Icon({ src, alt, px }: { src: string; alt: string; px: number }) {
   )
 }
 
-/**
- * An agent session as Orca's sidebar shows it: the agent's icon and the session's name, set in by `indent`
- * when it is a subagent. The whole row opens the session; its key, `session:<pane key>`, is what tests find
- * it by. `details`, the session's worktree and branch, sit inside the last row, close under the top-level
- * names instead of a ListItem's padding away.
- */
-function SessionLine({
-  session,
-  agent,
-  indent,
-  details
-}: {
-  session: Session
-  agent: AgentSession
-  indent: number
-  details?: OrcaNode
-}) {
-  const icon = agentIcon(agent.agent)
+// An agent session as Orca's sidebar shows it: the agent's icon, in colour while it works, and the session's name, set
+// in by `indent` when it is a subagent.
+function SessionLine({ agent, indent }: { agent: AgentSession; indent: number }) {
+  const icon = agentIcon(agent.agent, env.theme.colorScheme, agent.working)
+  const name = agentLabel(agent.agent ?? 'agent')
   return (
-    <List>
-      <ListItem key={`session:${agent.key}`} onPress={() => openSession(session, agent)}>
-        <Box gap="xs" minWidth={0}>
-          <Box direction="row" align="center" gap="xs" minWidth={0}>
-            {indent ? <Box width={indent} minWidth={indent} shrink={false} /> : null}
-            {icon ? <Icon src={icon} alt={agentLabel(agent.agent ?? 'agent')} px={AGENT_ICON_PX} /> : null}
-            {/* Only a working session's name reads in neutral; the rest are muted. */}
-            <Box grow minWidth={0}>
-              {agent.working ? (
-                <Text size="xs" tone="neutral" truncate>
-                  {agent.title}
-                </Text>
-              ) : (
-                <Text size="xs" muted truncate>
-                  {agent.title}
-                </Text>
-              )}
-            </Box>
-            {/* Every row keeps the dot's slot, so names end at the same place; only a working session has a dot. */}
-            <Box direction="row" align="center" justify="center" width={DOT_PX} minWidth={DOT_PX} shrink={false}>
-              {agent.working ? (
-                <Text size="xs" tone="success">
-                  ●
-                </Text>
-              ) : null}
-            </Box>
-          </Box>
-          {details ? (
-            <Box direction="row" gap="none" minWidth={0}>
-              <Box width={DETAIL_INDENT_PX} minWidth={DETAIL_INDENT_PX} shrink={false} />
-              <Box grow minWidth={0}>
-                {details}
-              </Box>
-            </Box>
-          ) : null}
+    <Box direction="row" align="center" gap="xs" minWidth={0}>
+      {indent ? <Box width={indent} minWidth={indent} shrink={false} /> : null}
+      {icon ? <Icon src={icon} alt={agent.working ? `${name}, working` : name} px={AGENT_ICON_PX} /> : null}
+      <Box minWidth={0}>
+        <Text size="xs" muted truncate>
+          {agent.title}
+        </Text>
+      </Box>
+      {/* An agent without an icon shows a dot after its name while it works. */}
+      {agent.working && !icon ? (
+        <Box shrink={false}>
+          <Text size="xs" tone="success">
+            ●
+          </Text>
         </Box>
-      </ListItem>
-    </List>
+      ) : null}
+    </Box>
   )
 }
 
@@ -549,7 +529,13 @@ function anyWorking(agents: AgentSession[]): boolean {
   return agents.some((agent) => agent.working || anyWorking(agent.subagents ?? []))
 }
 
-// A session's agents and their subagents, its worktree and branch under the last row; a session with no agents shows them alone.
+// The session's agent at work to open from the issue's activity icon, or its first one when the working one has no row.
+function workingAgent(session: Session | undefined): AgentSession | undefined {
+  const rows = sessionRows(session?.agents ?? [])
+  return (rows.find(({ agent }) => agent.working) ?? rows[0])?.agent
+}
+
+// A session's agents and their subagents, then its worktree and branch; a session with no agents shows those alone.
 function SessionBlock({ session }: { session: Session }) {
   const agents = session.agents ?? []
   // A branch named like its worktree shares the worktree's line.
@@ -563,19 +549,19 @@ function SessionBlock({ session }: { session: Session }) {
       </>
     )
   if (agents.length === 0) {
-    return <Box paddingX="sm">{details}</Box>
+    return <Box>{details}</Box>
   }
-  const rows = sessionRows(agents)
   return (
-    <Stack gap="none">
-      {rows.map(({ agent, depth }, i) => (
-        <SessionLine
-          session={session}
-          agent={agent}
-          indent={depth * DETAIL_INDENT_PX}
-          details={i === rows.length - 1 ? details : undefined}
-        />
+    <Stack gap="xs">
+      {sessionRows(agents).map(({ agent, depth }) => (
+        <SessionLine agent={agent} indent={depth * DETAIL_INDENT_PX} />
       ))}
+      <Box direction="row" gap="none" minWidth={0}>
+        <Box width={DETAIL_INDENT_PX} minWidth={DETAIL_INDENT_PX} shrink={false} />
+        <Box grow minWidth={0}>
+          {details}
+        </Box>
+      </Box>
     </Stack>
   )
 }
@@ -590,54 +576,52 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
   const labels = d.labels ? issue.labels : []
   const fields = shown.filter((field) => values[field])
   const active = session?.working ?? anyWorking(session?.agents ?? [])
+  const working = workingAgent(session)
   return (
     <Box>
-      <Stack gap="xs">
-        {/* The title and its labels sit a wider gap apart than the session lines below. */}
-        <Stack gap="md">
-          {/* The title wraps beside Start, which stays in the top right corner. */}
-          <Box direction="row" align="start" gap="sm" minWidth={0}>
-            <Box grow minWidth={0}>
-              {/* The title reads muted; its number stays a link. */}
-              <Text size="xs" muted>
+      <Stack gap="sm">
+        {/* The title wraps beside Start, which stays in the top right corner. */}
+        <Box direction="row" align="start" gap="sm" minWidth={0}>
+          <Box grow minWidth={0}>
+            {/* The labels follow the title on its line, or start the next one when they do not fit. */}
+            <Row gap="xs" align="center" wrap>
+              {/* The title reads muted, or neutral while an agent works on it; its number stays a link. */}
+              <Text size="sm" muted={!active} tone={active ? 'neutral' : undefined}>
                 {/* An en space sets the number a little apart from the title, which wraps as before. */}
                 <Link href={issue.url}>#{issue.number}</Link>
                 {'\u2002'}
                 {issue.title}
               </Text>
-            </Box>
-            {/* Start's corner shows activity instead while an agent, or a subagent it started, works on the issue. */}
-            {active ? (
-              <Box shrink={false}>
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  icon="activity"
-                  label={`Agent working on #${issue.number}`}
-                  tooltip="Agent working"
-                />
-              </Box>
-            ) : session || busy ? null : (
-              <Box shrink={false}>
-                <IconButton
-                  size="xs"
-                  variant="solid"
-                  tone="accent"
-                  icon="play"
-                  label={`Start #${issue.number}`}
-                  tooltip="Start"
-                  onPress={() => start(project, issue)}
-                />
-              </Box>
-            )}
-          </Box>
-          {labels.length || fields.length ? (
-            <Row gap="xs" align="center" wrap>
               {labels.map((label) => chip(label, chipTone(d, null)))}
               {fields.map((field) => chip(values[field]!, chipTone(d, field)))}
             </Row>
-          ) : null}
-        </Stack>
+          </Box>
+          {/* Start's corner shows activity instead while an agent, or a subagent it started, works on the issue.
+              Every card keeps the corner's width, so the title and labels never run into it. */}
+          <Box width={CORNER_PX} minWidth={CORNER_PX} shrink={false}>
+            {active ? (
+              <IconButton
+                size="xs"
+                variant="solid"
+                tone="neutral"
+                icon="activity"
+                label={`Agent working on #${issue.number}`}
+                tooltip="Agent working. Opens its session."
+                onPress={session && working ? () => openSession(session, working) : undefined}
+              />
+            ) : session || busy ? null : (
+              <IconButton
+                size="xs"
+                variant="solid"
+                tone="accent"
+                icon="play"
+                label={`Start #${issue.number}`}
+                tooltip="Start"
+                onPress={() => start(project, issue)}
+              />
+            )}
+          </Box>
+        </Box>
         {session ? (
           <SessionBlock session={session} />
         ) : busy ? (
@@ -653,8 +637,7 @@ function IssueCard({ project, issue, shown }: { project: ProjectRef; issue: Issu
             {error}
           </Text>
         ) : null}
-        {/* Session rows end in a ListItem's padding; any other last line gets the same room above the separator. */}
-        {session?.agents?.length && !error ? null : <Box height={CARD_END_PX} />}
+        <Box height={CARD_END_PX} />
       </Stack>
     </Box>
   )
@@ -730,29 +713,29 @@ function DisplayToggle({ field, checked, onChange }: { field: string | null; che
 // How far an xs icon button's glyph sits inside its control slot, in pixels: descriptions start under the arrow.
 const ICON_INSET_PX = 7
 
+// The height of the line a section's title sits on.
+const TITLE_LINE_PX = 32
 // Space below an open section's content, setting it apart from the next: well past the largest gap Orca offers.
 const SECTION_SPACE_PX = 24
 // The space under each issue's separator, before the next issue.
 const ISSUE_SPACE_PX = 24
-// The extra room under the last section, before the issue list.
+// The extra room under the search, before the issue list.
 const SECTIONS_END_PX = 8
-// The room under an issue's last line when it is not a session row, matching a session row's own padding.
-const CARD_END_PX = 6
+// The room under an issue's last line, above its separator.
+const CARD_END_PX = 2
 
 // A section header like Power Sessions': an arrow that points right when closed and down when open,
-// then the section's icon and muted title, and while open a one-line description above the content.
+// then the section's muted title, and while open a one-line description above the content.
 // Only an open section carries space below it, so closed sections stack close together.
-// A ListItem has one icon slot, so the arrow is its own button beside it, and only the arrow opens and closes.
+// Only the arrow opens and closes.
 function Section({
   title,
-  icon,
   description,
   open,
   onToggle,
   children
 }: {
   title: string
-  icon: IconName
   description: string
   open: boolean
   onToggle: () => void
@@ -765,13 +748,11 @@ function Section({
           <IconButton icon={open ? 'expand' : 'next'} label={`${open ? 'Close' : 'Open'} ${title}`} size="xs" variant="ghost" onPress={onToggle} />
         </Box>
         <Box grow minWidth={0}>
-          <List>
-            <ListItem icon={icon}>
-              <Text size="sm" weight="medium" muted>
-                {title}
-              </Text>
-            </ListItem>
-          </List>
+          <Box direction="row" align="center" height={TITLE_LINE_PX}>
+            <Text size="xs" weight="medium" muted>
+              {title}
+            </Text>
+          </Box>
         </Box>
       </Box>
       {open ? (
@@ -893,22 +874,38 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
   )
 }
 
-/** Which matching cards show, and buttons to the previous and next ones, when they do not all fit. */
-function CardPager({ page, pages, from, to, total }: { page: number; pages: number; from: number; to: number; total: number }) {
+/** Which matching cards show, and buttons to the previous and next ones, when they do not all fit. `total` is null until the full list loads. */
+function CardPager({ page, pages, from, to, total }: { page: number; pages: number; from: number; to: number; total: number | null }) {
   return (
     <Row justify="between" align="center" gap="xs" wrap>
       <Text size="xs" muted>
-        {`Issues ${from}–${to} of ${total}`}
+        {total === null ? `Issues ${from}–${to}` : `Issues ${from}–${to} of ${total}`}
       </Text>
+      {/* Text arrows: Orca has an icon for next but none for previous. */}
       <Row gap="xs">
-        <Button size="xs" variant="ghost" disabled={page === 0} onPress={() => set(cardPage, page - 1)}>
-          Previous
+        <Button size="xs" variant="ghost" tooltip="Previous issues" disabled={page === 0} onPress={() => set(cardPage, page - 1)}>
+          ←
         </Button>
-        <Button size="xs" variant="ghost" icon="next" disabled={page >= pages - 1} onPress={() => set(cardPage, page + 1)}>
-          Next
+        <Button size="xs" variant="ghost" tooltip="Next issues" disabled={page >= pages - 1} onPress={() => set(cardPage, page + 1)}>
+          →
         </Button>
       </Row>
     </Row>
+  )
+}
+
+// The room after the search field.
+const SEARCH_END_PX = 6
+
+/** The search below the Filter section. */
+function SearchField() {
+  return (
+    <Box direction="row" align="center" gap="none" minWidth={0}>
+      <Box grow minWidth={0}>
+        <Input label="Search issues" labelHidden placeholder="Search by title, number or label" maxLength={200} value={read(search)} onChange={setSearch} />
+      </Box>
+      <Box width={SEARCH_END_PX} minWidth={SEARCH_END_PX} shrink={false} />
+    </Box>
   )
 }
 
@@ -979,13 +976,16 @@ function PanelBody() {
   const board = read(boards)
   const f = activeFilters(board)
   const applied = (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => f[k] !== ANY).length
-  const visible = issues.filter((issue) => matches(issue, valuesOf(board, issue), f, current.viewer))
+  const query = read(search)
+  const visible = issues.filter((issue) => matches(issue, valuesOf(board, issue), f, current.viewer) && matchesSearch(issue, query))
+  const narrowedBy = !query.trim() ? 'the filters' : applied ? 'the search and filters' : 'the search'
   const pages = Math.max(1, Math.ceil(visible.length / CARDS_PER_PAGE))
   const page = Math.min(read(cardPage), pages - 1)
   const cards = visible.slice(page * CARDS_PER_PAGE, (page + 1) * CARDS_PER_PAGE)
+  // The cached part of a longer list has it too, so it does not push the list down when the rest loads.
   const pager =
-    pages > 1 ? (
-      <CardPager page={page} pages={pages} from={page * CARDS_PER_PAGE + 1} to={page * CARDS_PER_PAGE + cards.length} total={visible.length} />
+    pages > 1 || current.partial ? (
+      <CardPager page={page} pages={pages} from={page * CARDS_PER_PAGE + 1} to={page * CARDS_PER_PAGE + cards.length} total={current.partial ? null : visible.length} />
     ) : null
   const shown = board.fields.filter((field) => read(display).fields.includes(field))
   const open = read(sections)
@@ -996,7 +996,6 @@ function PanelBody() {
       <Stack gap="xs">
         <Section
           title="Prompt template"
-          icon="bot"
           description="Set initial prompt at issue start per Orca project"
           open={open.template}
           onToggle={toggle('template')}
@@ -1020,19 +1019,19 @@ function PanelBody() {
             </Text>
           </Stack>
         </Section>
-        <Section title="Display fields" icon="layers" description="Fields to be shown inside the issue list below. Squares indicate the background colour for the issue label." open={open.display} onToggle={toggle('display')}>
+        <Section title="Display fields" description="Fields to be shown inside the issue list below. Squares indicate the background colour for the issue label." open={open.display} onToggle={toggle('display')}>
           <DisplayFields boardFields={board.fields} />
         </Section>
         <Section
           title={applied ? `Filter (${applied})` : 'Filter'}
-          icon="filter"
           description="Narrow the issue list below."
           open={open.filter}
           onToggle={toggle('filter')}
         >
           <FilterControls current={current} board={board} applied={applied} />
         </Section>
-        {/* A little extra room under the last section before the issue list. */}
+        {issues.length ? <SearchField /> : null}
+        {/* A little extra room under the search before the issue list. */}
         <Box height={SECTIONS_END_PX} />
       </Stack>
       {problem ? (
@@ -1044,11 +1043,6 @@ function PanelBody() {
             Try again
           </Button>
         </Row>
-      ) : null}
-      {current.partial ? (
-        <Text size="xs" muted>
-          {`Showing the first ${issues.length} open issues from the last visit until the full list loads: the filters do not reach the rest yet.`}
-        </Text>
       ) : null}
       {current.truncated && !current.partial ? (
         <Text size="xs" muted>
@@ -1064,7 +1058,7 @@ function PanelBody() {
         <EmptyState title="No open issues" description={`${project.repo} has no open issues.`} icon="check" />
       ) : visible.length === 0 ? (
         <Text size="xs" muted>
-          {current.partial ? 'None of these issues match the filters.' : 'No issues match these filters.'}
+          {`${current.partial ? 'None of these' : 'No'} issues match ${narrowedBy}.`}
         </Text>
       ) : (
         // Issues are a plain list, each with a separator close under it and wider space below, instead of bordered cards.
@@ -1073,6 +1067,7 @@ function PanelBody() {
             // The list's own stack has no gap, so the pager brings its own room above the first issue.
             <Stack gap="xs">
               {pager}
+              <Separator />
               <Box height={PAGER_SPACE_PX} />
             </Stack>
           ) : null}

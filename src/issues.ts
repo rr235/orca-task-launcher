@@ -110,11 +110,13 @@ export function terminalHandleFor(listJson: string, paneKey: string): string | n
   return row?.handle ?? null
 }
 
-// Agent icons shipped in assets/agents/, by Orca's agent type.
+// Agent icons shipped in assets/agents/, by Orca's agent type, each in its own colours for an agent at work and in the
+// detail icons' neutral, for both themes, for one that is not.
 const AGENT_ICONS = new Set(['claude', 'codex'])
 
-/** The agent's icon file, or null for an agent without one. */
-export const agentIcon = (agent: string | null): string | null => (agent && AGENT_ICONS.has(agent) ? `assets/agents/${agent}.png` : null)
+/** The agent's icon file, in colour while it works and neutral for the theme otherwise, or null for an agent without one. */
+export const agentIcon = (agent: string | null, colorScheme: string, working: boolean): string | null =>
+  agent && AGENT_ICONS.has(agent) ? `assets/agents/${agent}${working ? '' : `-${colorScheme}`}.png` : null
 
 // The issues come from the repo alone. Project boards are optional and load separately: BOARDS_QUERY
 // needs the `read:project` scope and boards to exist, and the issues never wait on it.

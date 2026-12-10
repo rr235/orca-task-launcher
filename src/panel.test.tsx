@@ -6,7 +6,7 @@ import type { BoardFields, Issue, IssueList, ProjectRef, Session } from './proto
 import * as panel from './panel'
 
 // A section header, by its exact title.
-const section = (title: string) => ({ type: 'ListItem', text: title }) as const
+const section = (title: string) => ({ type: 'Text', text: title }) as const
 // A section's arrow, which opens and closes it, by the section's title.
 const arrow = (title: string) => ({ type: 'IconButton', label: new RegExp(`^(Open|Close) ${title}$`) }) as const
 
@@ -358,14 +358,12 @@ test('Start sends the issue to the worker and shows its session, worktree and br
   assert.equal(view.findAll({ type: 'Text', text: 'issue-159-show-the-saved-theme' }).length, 1)
   assert.equal(view.find({ label: 'Start #159' }), null)
 
-  await view.press({ testId: 'session:tab1:leaf1' })
-  assert.deepEqual(calls[1], { worktreeId: SESSION.worktreeId, key: 'tab1:leaf1' })
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   await view.unmount()
 })
 
-test('working subagents open their own sessions and keep issue activity when an ancestor stops working', async () => {
+test('working subagents open from the activity icon and keep issue activity when an ancestor stops working', async () => {
   const review = { paneKey: 'tab2:leaf2', parentPaneKey: 'tab1:leaf1', conversationName: 'swe-review 159', agentType: 'codex', state: 'working' }
   const child = { paneKey: 'tab3:leaf3', parentPaneKey: review.paneKey, conversationName: 'Check theme contrast', state: 'working' }
   const agents = [{ paneKey: 'tab1:leaf1', conversationName: 'Saved theme fix', state: 'done' }, review, child]
@@ -387,7 +385,8 @@ test('working subagents open their own sessions and keep issue activity when an 
   assert.ok(view.find({ type: 'Text', text: 'swe-review 159' }))
   assert.ok(view.find({ type: 'Text', text: child.conversationName }))
   assert.ok(activity())
-  await view.press({ testId: 'session:tab2:leaf2' })
+  // The activity icon opens the session at work, not the idle one that started it.
+  await view.press({ label: 'Agent working on #159' })
   assert.deepEqual(opened, [{ worktreeId: SESSION.worktreeId, key: 'tab2:leaf2' }])
 
   // A waiting review drops off with its subtree, but its working child keeps the issue active.
@@ -517,7 +516,7 @@ test('filters narrow the list, count in the title, and Clear all resets them', a
   assert.equal(view.find({ label: 'Start #62' }), null)
   assert.ok(view.find({ label: 'Start #159' }))
   await view.select({ label: 'Issue type' }, '=Feature')
-  assert.ok(view.find({ text: 'No issues match these filters.' }))
+  assert.ok(view.find({ text: 'No issues match the filters.' }))
   assert.ok(view.find(section('Filter (2)')))
   await view.press({ text: 'Clear all' })
   assert.ok(view.find({ label: 'Start #62' }))
@@ -556,7 +555,7 @@ test('a long list draws one page of cards at a time, and the filters reach its o
   assert.equal(view.findAll({ type: 'IconButton', label: /^Start #/ }).length, panel.CARDS_PER_PAGE)
   assert.ok(view.find({ label: 'Start #600' }))
   assert.ok(view.find({ text: `Issues 1–100 of ${MANY}` }))
-  await view.press({ text: 'Next' })
+  await view.press({ text: '→' })
   assert.ok(view.find({ label: 'Start #500' }))
   assert.equal(view.find({ label: 'Start #600' }), null)
   assert.ok(view.find({ text: `Issues 101–200 of ${MANY}` }))
@@ -564,9 +563,37 @@ test('a long list draws one page of cards at a time, and the filters reach its o
   await view.select({ label: 'Assignee' }, '*me')
   assert.ok(view.find({ label: 'Start #1' }))
   assert.equal(view.findAll({ type: 'IconButton', label: /^Start #/ }).length, 1)
-  assert.equal(view.find({ text: 'Next' }), null)
+  assert.equal(view.find({ text: '→' }), null)
   await view.press({ text: 'Clear all' })
   assert.ok(view.find({ label: 'Start #600' }))
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  await view.unmount()
+})
+
+test('the search matches every word in the number, title and labels, on top of the filters', async () => {
+  let project: ProjectRef = PROJECT
+  const list = (): IssueList => ({ ...MANY_READY, project }) as IssueList
+  const view = await open({ host: worker({ 'project.active': () => at(project), 'issues.load': list }) })
+  const type = (text: string) => view.type({ label: 'Search issues' }, text, { replace: true })
+  const starts = () => view.findAll({ type: 'IconButton', label: /^Start #/ }).map((e) => e.props.label)
+  // #250 is past the first page of cards, and a search from a later page shows its matches from the first.
+  await view.press({ text: '→' })
+  await type('#250 NUMBER  bug')
+  assert.deepEqual(starts(), ['Start #250'])
+  await type('#250 absent')
+  assert.ok(view.find({ text: 'No issues match the search.' }))
+  await type('')
+  assert.equal(starts().length, panel.CARDS_PER_PAGE)
+  // #1 is the viewer's only issue.
+  await view.press(arrow('Filter'))
+  await view.select({ label: 'Assignee' }, '*me')
+  await type('#250')
+  assert.ok(view.find({ text: 'No issues match the search and filters.' }))
+  await view.press({ text: 'Clear all' })
+  project = { id: 'github:acme/api', repo: 'acme/api', name: 'Api' }
+  await view.emit('workspace.changed', { context: null })
+  assert.equal(view.valueOf({ label: 'Search issues' }), '')
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   await view.unmount()
@@ -591,7 +618,7 @@ test('the cache keeps only the first issues of a long list, and a cut-short list
   await view.unmount()
 })
 
-test('the cached first issues of a long list say they are not all, until the full list loads', async () => {
+test('a filter that matches none of the cached first issues does not say that no issue does', async () => {
   const first = await open({ host: host(MANY_READY, MANY_READY, MANY_BOARDS).host })
   const persisted = { plugin: first.persisted.plugin }
   await first.unmount()
@@ -601,13 +628,11 @@ test('the cached first issues of a long list say they are not all, until the ful
   const view = await mount(panel, { host: h, persisted: { plugin: { ...persisted.plugin, filters: stored(filterMe, 2) } } })
   const refreshed = view.emit('workspace.changed', { context: null })
   // #1, assigned to the viewer, is past the cached first 100.
-  await until(view, () => view.find({ text: /from the last visit until the full list loads/ }))
-  assert.ok(view.find({ text: 'None of these issues match the filters.' }))
-  assert.equal(view.find({ text: 'No issues match these filters.' }), null)
+  await until(view, () => view.find({ text: 'None of these issues match the filters.' }))
+  assert.equal(view.find({ text: 'No issues match the filters.' }), null)
   loaded.resolve(MANY_READY)
   await refreshed
   await until(view, () => view.find({ label: 'Start #1' }))
-  assert.equal(view.find({ text: /from the last visit/ }), null)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
