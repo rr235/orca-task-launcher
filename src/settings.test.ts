@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { activeProfileId, agentSetting, orcaDataDir, readDefaultAgent } from './settings'
+import { activeProfileId, agentSetting, installedAgents, orcaDataDir, readDefaultAgent } from './settings'
 
 const quiet = () => {}
 const homes: string[] = []
@@ -40,7 +40,7 @@ function home(files: { profile?: string; index?: boolean; settings?: object | nu
   return dir
 }
 
-const agentFor = (dir: string) => readDefaultAgent(quiet, 'darwin', {}, dir)
+const agentFor = (dir: string, installed: string[] | null = null) => readDefaultAgent(quiet, installed, 'darwin', {}, dir)
 
 test('Orca data lives in Electron user data on each platform', () => {
   assert.equal(orcaDataDir('darwin', {}, '/Users/a'), '/Users/a/Library/Application Support/orca')
@@ -57,11 +57,36 @@ test('the active profile comes from the profile index, else the default profile'
   assert.equal(activeProfileId(null), 'local-default')
 })
 
-test('blank means no agent, unset means Claude', () => {
+test('without the installed agents, blank means no agent and unset means Claude', () => {
   assert.equal(agentSetting('codex'), 'codex')
   assert.equal(agentSetting('blank'), null)
   assert.equal(agentSetting(null), 'claude')
   assert.equal(agentSetting(''), 'claude')
+})
+
+test('with the installed agents, unset means the first one listed and a set agent is kept', () => {
+  const installed = ['codex', 'grok', 'cursor']
+  assert.equal(agentSetting('grok', installed), 'grok')
+  assert.equal(agentSetting('claude', installed), 'claude')
+  assert.equal(agentSetting('blank', installed), null)
+  assert.equal(agentSetting(null, installed), 'codex')
+  assert.equal(agentSetting('', installed), 'codex')
+  assert.equal(agentSetting(null, []), null)
+})
+
+test('installed agents are read from the CLI output in the order listed', () => {
+  const json = JSON.stringify({ ok: true, result: { agents: [{ id: 'grok', name: 'Grok', default: false }, null, { id: '' }, { id: 'cursor' }] } })
+  assert.deepEqual(installedAgents(json), ['grok', 'cursor'])
+  assert.deepEqual(installedAgents(JSON.stringify({ result: { agents: [] } })), [])
+  assert.equal(installedAgents('{'), null)
+  assert.equal(installedAgents(JSON.stringify({ result: {} })), null)
+  assert.equal(installedAgents('null'), null)
+})
+
+test('an unset setting follows the installed agents, not Claude', async () => {
+  assert.equal(await agentFor(home({ settings: { defaultTuiAgent: null } }), ['grok', 'cursor']), 'grok')
+  assert.equal(await agentFor(home({ settings: { defaultTuiAgent: 'blank' } }), ['grok']), null)
+  assert.equal(await agentFor(home({ index: false }), ['codex']), 'codex')
 })
 
 test('the live settings database wins over the older settings file', async () => {

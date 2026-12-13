@@ -69,7 +69,7 @@ Task Launcher runs code on your machine, so Orca asks you to approve it. It:
 - creates and opens worktrees with the Orca CLI (`orca-ide` on Linux)
 - brings a terminal session to the front, which needs Orca's permission to open workspaces and focus
   their terminals; a chat session opens its worktree, since Orca has no way yet to focus a chat tab
-- reads your default agent from Orca’s settings
+- reads your default agent from Orca’s settings; with none set, it uses the first agent `orca agent installed` lists
 - fills in your template when an agent starts from the Tasks view (not on Windows)
 
 It shows all open issues of a project, up to 2,000, and filters across all of them.

@@ -1,6 +1,7 @@
 // Orca's default agent for new workspaces. Plugins have no host method for Orca's settings, so the
 // worker reads them, read-only, where Orca keeps them: the active profile's `profile-state.db`, with
-// the older `orca-data.json` as a fallback. Anything unreadable means Claude, so Start still works.
+// the older `orca-data.json` as a fallback. When no default is set, Start uses the first agent that
+// `orca agent installed` lists, or Claude when that list cannot be read.
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
@@ -59,12 +60,31 @@ export function activeProfileId(indexJson: string | null, backupJson: string | n
   return DEFAULT_PROFILE
 }
 
-/** `defaultTuiAgent` as Start uses it: `blank` means no agent, unset means Claude. */
-export function agentSetting(value: unknown): string | null {
+/**
+ * `defaultTuiAgent` as Start uses it: `blank` means no agent and a set agent is used as is. Unset means
+ * the first of `installed`, the agents installed and turned on, or Claude when that list could not be read.
+ */
+export function agentSetting(value: unknown, installed: readonly string[] | null = null): string | null {
   if (value === 'blank') {
     return null
   }
-  return typeof value === 'string' && value ? value : FALLBACK_AGENT
+  if (typeof value === 'string' && value) {
+    return value
+  }
+  return installed ? (installed[0] ?? null) : FALLBACK_AGENT
+}
+
+/** The agent ids in `orca agent installed --json`, in the order listed, or null when the output is not that list. */
+export function installedAgents(json: string): string[] | null {
+  try {
+    const agents = (JSON.parse(json) as { result?: { agents?: unknown } }).result?.agents
+    if (!Array.isArray(agents)) {
+      return null
+    }
+    return agents.flatMap((agent: { id?: unknown } | null) => (typeof agent?.id === 'string' && agent.id ? [agent.id] : []))
+  } catch {
+    return null
+  }
 }
 
 async function readText(file: string): Promise<string | null> {
@@ -93,6 +113,7 @@ async function fromProfileState(file: string): Promise<{ value: unknown } | unde
 /** The agent Start launches, following Orca's default agent setting on every platform. */
 export async function readDefaultAgent(
   log: (message: string) => void,
+  installed: readonly string[] | null = null,
   platform: string = process.platform,
   env: Env = process.env,
   home: string = homedir()
@@ -104,20 +125,20 @@ export async function readDefaultAgent(
   try {
     const setting = await fromProfileState(path.join(profileDir, 'profile-state.db'))
     if (setting) {
-      return agentSetting(setting.value)
+      return agentSetting(setting.value, installed)
     }
   } catch (error) {
     log(`could not read Orca settings: ${(error as Error).message}`)
   }
   const legacy = await readText(path.join(profileDir, 'orca-data.json'))
   if (legacy === null) {
-    log('could not read Orca settings, so Start uses Claude')
-    return FALLBACK_AGENT
+    log('could not read Orca settings, so Start treats the default agent as unset')
+    return agentSetting(undefined, installed)
   }
   try {
-    return agentSetting((JSON.parse(legacy) as { settings?: { defaultTuiAgent?: unknown } }).settings?.defaultTuiAgent)
+    return agentSetting((JSON.parse(legacy) as { settings?: { defaultTuiAgent?: unknown } }).settings?.defaultTuiAgent, installed)
   } catch {
-    log('could not read Orca settings, so Start uses Claude')
-    return FALLBACK_AGENT
+    log('could not read Orca settings, so Start treats the default agent as unset')
+    return agentSetting(undefined, installed)
   }
 }
