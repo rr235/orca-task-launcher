@@ -26,7 +26,7 @@ import { readPluginVersion } from './manifest'
 import { listProjects } from './projects'
 import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type ProjectRef } from './protocol'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
-import { readDefaultAgent } from './settings'
+import { installedAgents, readDefaultAgent } from './settings'
 
 const CREATE_TIMEOUT_MS = 110000
 const RETRY_AFTER_TIMEOUT_MS = 5 * 60 * 1000
@@ -127,6 +127,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   const timedOut = new Map<string, number>()
 
   async function create(input: { projectId: string; repo: string; issue: Issue }): Promise<null> {
+    const installed = run('orca', ['agent', 'installed', '--json']).then(installedAgents, (error: Error) => {
+      log(`issue.start: could not list installed agents: ${error.message}`)
+      return null
+    })
     const listJson = await run('orca', ['worktree', 'list', '--json'])
     if (sessionsFor(input.projectId, listJson, '{}')[input.issue.number]) {
       return null
@@ -142,7 +146,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       issue: String(input.issue.number),
       repo: input.repo
     })
-    const agent = await readDefaultAgent(log)
+    const agent = await readDefaultAgent(log, await installed)
     try {
       await run('orca', createArgs({ projectId: input.projectId, issue: input.issue, agent, prompt }), CREATE_TIMEOUT_MS)
     } catch (error) {
