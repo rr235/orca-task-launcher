@@ -923,3 +923,49 @@ test('filters saved for every project at once are dropped', async () => {
   assert.ok(view.find(section('Filter')))
   await view.unmount()
 })
+
+test('the project picker stays visible before projects load and when the lookup fails', async () => {
+  const view = await mount(panel.default, { host: worker() })
+  try {
+    assert.ok(view.find({ label: 'Loading issues' }))
+    assert.ok(view.find({ type: 'Select', label: 'Project' }))
+  } finally {
+    await view.unmount()
+  }
+  const failed = await open({ host: worker({
+    'projects.list': () => { throw new Error('offline') },
+    'project.active': () => { throw new Error('offline') }
+  }) })
+  try {
+    assert.ok(failed.find({ text: 'Could not load the issues.' }))
+    assert.ok(failed.find({ type: 'Select', label: 'Project' }))
+  } finally {
+    await failed.unmount()
+  }
+})
+
+test('a project picked before the workspace lookup survives reopening', async () => {
+  const active = held<ReturnType<typeof at>>()
+  const { h } = twoProjects()
+  const first = await mount(panel, { host: worker({
+    'project.active': () => active.promise,
+    'issues.load': () => API_LIST
+  }) })
+  const loading = first.emit('workspace.changed', { context: null })
+  const selected = first.select({ label: 'Project' }, API.id)
+  try {
+    await until(first, () => first.find({ label: 'Start #7' }))
+  } finally {
+    active.resolve(at(PROJECT))
+    await Promise.all([loading, selected])
+    await first.unmount()
+  }
+  assert.deepEqual(first.errors, [])
+  const persisted = { plugin: first.persisted.plugin }
+  const reopened = await open({ host: h, persisted })
+  try {
+    assert.ok(reopened.find({ label: 'Start #7' }))
+  } finally {
+    await reopened.unmount()
+  }
+})

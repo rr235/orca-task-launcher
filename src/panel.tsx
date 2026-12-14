@@ -83,7 +83,8 @@ const projects = atom<ProjectRef[]>('projects', [], { persist: 'plugin' })
 const shownProject = atom<ProjectRef | null>(null)
 // The project picked in the dropdown and the focused workspace's project when last seen with it: the pick is
 // shown instead of the focused project, across reopening too, until the focused project changes.
-const pick = atom<{ project: ProjectRef; activeId: string | null } | null>('pick', null, { persist: 'plugin' })
+// An absent activeId means the first workspace lookup has not answered; null confirms no GitHub project.
+const pick = atom<{ project: ProjectRef; activeId?: string | null } | null>('pick', null, { persist: 'plugin' })
 const picked = (): ProjectRef | null => read(pick)?.project ?? null
 const issueList = atom<IssueList | null>(null)
 // The search above the issue list, emptied when the project changes.
@@ -230,7 +231,7 @@ function pickProject(id: string): void {
   if (!project) {
     return
   }
-  set(pick, { project, activeId: activeId ?? null })
+  set(pick, activeId === undefined ? { project } : { project, activeId })
   set(panelError, null)
   void loadProject(++loadSeq, project)
 }
@@ -303,7 +304,7 @@ async function loadTemplates(): Promise<void> {
 export function setup(ctx: PanelContext): () => void {
   loadedProjectId = undefined
   // A pick kept from the last open holds while the focused project is still the one it was made under.
-  activeId = read(pick) ? read(pick)!.activeId : undefined
+  activeId = read(pick)?.activeId
   const check = setInterval(() => {
     if (read(ctx.visible)) {
       void checkActiveProject()
@@ -1015,9 +1016,6 @@ function projectOptions(list: ProjectRef[], current: ProjectRef | null): { value
 function ProjectPicker() {
   const current = read(shownProject)
   const options = projectOptions(read(projects), current)
-  if (options.length === 0) {
-    return null
-  }
   return (
     <Row gap="xs" align="center">
       <Icon src="assets/icon.png" alt="" px={PROJECT_ICON_PX} />
