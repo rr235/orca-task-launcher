@@ -72,6 +72,7 @@ export default defineCheck({
     events: [{ event: 'workspace.changed', payload: { context: null } }],
     requests: {
       'project.active': () => ({ project: PROJECT, sessions: DEMO.kind === 'ready' ? DEMO.sessions : {} }),
+      'projects.list': () => [{ id: 'github:acme/api', repo: 'acme/api', name: 'API' }, PROJECT],
       'issues.load': () => DEMO,
       'boardFields.load': () => BOARDS,
       'issue.start': () => null,

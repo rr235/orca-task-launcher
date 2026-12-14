@@ -1,7 +1,7 @@
-// The Task Launcher panel: the prompt template of the focused workspace's project, which fields each
-// issue card shows, filters, a search, and the project's open issues, each with Start. No build step: Orca
-// strips the types and compiles the JSX when it loads. Template edits save to the plugin's storage
-// after a pause, where Start and the hook read them.
+// The Task Launcher panel: a project dropdown, by default on the focused workspace's project, that
+// project's prompt template, which fields each issue card shows, filters, a search, and the project's
+// open issues, each with Start. No build step: Orca strips the types and compiles the JSX when it loads.
+// Template edits save to the plugin's storage after a pause, where Start and the hook read them.
 import {
   atom,
   Box,
@@ -69,11 +69,23 @@ const NO_FILTERS: Filters = { status: ANY, assignee: ANY, label: ANY, author: AN
 // own list at once while a fresh one loads, never another project's. Its board fields come along.
 // A list cached by an older version has sessions without `agents` or `branch`: IssueCard allows for them.
 const cache = atom<Record<string, CachedList>>('issueLists', {}, { persist: 'plugin' })
-// The project the worker last named as selected: on open, its cached list shows before the worker answers.
+// The project the panel last showed: on open, its cached list shows before the worker answers.
 const lastProjectId = atom<string | null>('lastProjectId', null, { persist: 'plugin' })
 const display = atom<Display>('display', { labels: true, fields: ['Size'] }, { persist: 'plugin' })
-const filters = atom<Filters>('filters', NO_FILTERS, { persist: 'plugin', version: 2, migrate: () => NO_FILTERS })
+// Each project's own filters, by project id: one project's labels and milestones mean nothing in another.
+// Filters saved before they were per project applied to every project, so they are dropped.
+const filters = atom<Record<string, Filters>>('filters', {}, { persist: 'plugin', version: 3, migrate: () => ({}) })
+const filtersOf = (project: ProjectRef): Filters => read(filters)[project.id] ?? NO_FILTERS
 const sections = atom<Sections>('sections', { template: true, display: false, filter: false }, { persist: 'plugin' })
+// The GitHub-backed Orca projects the dropdown offers, kept so it fills in at once on open.
+const projects = atom<ProjectRef[]>('projects', [], { persist: 'plugin' })
+// The project the shown list and board fields belong to, once known: the dropdown's value.
+const shownProject = atom<ProjectRef | null>(null)
+// The project picked in the dropdown and the focused workspace's project when last seen with it: the pick is
+// shown instead of the focused project, across reopening too, until the focused project changes.
+// An absent activeId means the first workspace lookup has not answered; null confirms no GitHub project.
+const pick = atom<{ project: ProjectRef; activeId?: string | null } | null>('pick', null, { persist: 'plugin' })
+const picked = (): ProjectRef | null => read(pick)?.project ?? null
 const issueList = atom<IssueList | null>(null)
 // The search above the issue list, emptied when the project changes.
 const search = atom('')
@@ -104,8 +116,6 @@ export function bugReportUrl(version: string | null): string {
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let loadSeq = 0
-// The project the shown list and board fields belong to, once the worker has named it.
-let shownProject: ProjectRef | null = null
 // Board answers can land out of order: an older one never replaces a newer one.
 let boardSeq = 0
 let boardApplied = 0
@@ -115,6 +125,8 @@ let pendingSaves = 0
 // check of the selected project is in flight.
 let loadedProjectId: string | null | undefined
 let checking = false
+// The focused workspace's project as last seen (null: none, undefined: not yet known).
+let activeId: string | null | undefined
 
 // Orca sends `workspace.changed` only when the branch, name or terminals differ, so switching
 // between two `main` workspaces sends nothing. While the panel shows, the selected project is
@@ -123,7 +135,7 @@ const CHECK_INTERVAL_MS = 2000
 
 /** Shows the project's cached list and board fields, unless its list is already shown. */
 function showProject(project: ProjectRef | null): void {
-  shownProject = project
+  set(shownProject, project)
   const shown = read(issueList)
   if (project && shown?.kind === 'ready' && shown.project.id === project.id && shown.project.repo === project.repo) {
     return
@@ -144,26 +156,55 @@ export function cacheEntry(list: ReadyIssueList, board: BoardFields): CachedList
   return { list: { ...list, issues, partial }, boards: { ...board, values } }
 }
 
+/** Notes the focused workspace's project; when it changes, the panel follows it and drops a dropdown pick. */
+function followActive(active: ProjectRef | null): void {
+  const id = active?.id ?? null
+  if (activeId !== undefined && id !== activeId) {
+    set(pick, null)
+  }
+  activeId = id
+  const current = read(pick)
+  if (current && current.activeId !== id) {
+    set(pick, { ...current, activeId: id })
+  }
+}
+
 async function loadIssues(): Promise<void> {
   const seq = ++loadSeq
-  // The shown list, on open the last project's cached one, stays until the selected project is known
+  // The shown list, on open the last project's cached one, stays until the project to show is known
   // and is swapped only when that project differs, so neither opening nor a refresh flashes a spinner.
-  let project: ProjectRef | null = null
+  let active: ProjectRef | null
   try {
-    project = (await plugin.request('project.active', undefined, { timeoutMs: 15000 })).project
-    if (seq !== loadSeq) {
-      return
-    }
-    set(lastProjectId, project?.id ?? null)
-    loadedProjectId = project?.id ?? null
-    if (!project) {
+    active = (await plugin.request('project.active', {}, { timeoutMs: 15000 })).project
+  } catch {
+    if (seq === loadSeq) {
+      // Without the selected project, the shown list may be another project's.
       showProject(null)
-      set(issueList, { kind: 'no-project' })
-      set(panelError, null)
-      return
+      loadedProjectId = undefined
+      set(panelError, 'Could not load the issues.')
     }
-    showProject(project)
-    void loadBoardFields(project)
+    return
+  }
+  if (seq !== loadSeq) {
+    return
+  }
+  followActive(active)
+  await loadProject(seq, picked() ?? active)
+}
+
+/** Shows the project at once, from its cached list when there is one, then loads its issues and board fields. */
+async function loadProject(seq: number, project: ProjectRef | null): Promise<void> {
+  set(lastProjectId, project?.id ?? null)
+  loadedProjectId = project?.id ?? null
+  if (!project) {
+    showProject(null)
+    set(issueList, { kind: 'no-project' })
+    set(panelError, null)
+    return
+  }
+  showProject(project)
+  void loadBoardFields(project)
+  try {
     const next = await plugin.request('issues.load', { projectId: project.id }, { timeoutMs: 60000 })
     if (seq !== loadSeq) {
       return
@@ -179,17 +220,23 @@ async function loadIssues(): Promise<void> {
     }
   } catch {
     if (seq === loadSeq) {
-      if (!project) {
-        // Without the selected project, the shown list may be another project's.
-        showProject(null)
-        loadedProjectId = undefined
-      }
       set(panelError, 'Could not load the issues.')
     }
   }
 }
 
-/** Reloads when the selected project is not the one the latest load is for, else refreshes its sessions. */
+/** Shows the project picked in the dropdown, which stays until the focused workspace's project changes. */
+function pickProject(id: string): void {
+  const project = read(projects).find((p) => p.id === id) ?? (read(shownProject)?.id === id ? read(shownProject) : null)
+  if (!project) {
+    return
+  }
+  set(pick, activeId === undefined ? { project } : { project, activeId })
+  set(panelError, null)
+  void loadProject(++loadSeq, project)
+}
+
+/** Reloads when the project to show is not the one the latest load is for, else refreshes its sessions. */
 export async function checkActiveProject(): Promise<void> {
   if (checking) {
     return
@@ -197,10 +244,16 @@ export async function checkActiveProject(): Promise<void> {
   const seq = loadSeq
   checking = true
   try {
-    const { project, sessions } = await plugin.request('project.active', undefined, { timeoutMs: 15000 })
+    const { project: active, sessions } = await plugin.request(
+      'project.active',
+      loadedProjectId ? { projectId: loadedProjectId } : {},
+      { timeoutMs: 15000 }
+    )
     if (seq !== loadSeq) {
       return
     }
+    followActive(active)
+    const project = picked() ?? active
     if ((project?.id ?? null) !== loadedProjectId) {
       void loadIssues()
       return
@@ -228,7 +281,8 @@ async function loadBoardFields(project: ProjectRef): Promise<void> {
   } catch {
     return
   }
-  if (seq <= boardApplied || project.id !== shownProject?.id || project.repo !== shownProject.repo) {
+  const current = read(shownProject)
+  if (seq <= boardApplied || project.id !== current?.id || project.repo !== current.repo) {
     return
   }
   boardApplied = seq
@@ -249,6 +303,8 @@ async function loadTemplates(): Promise<void> {
 
 export function setup(ctx: PanelContext): () => void {
   loadedProjectId = undefined
+  // A pick kept from the last open holds while the focused project is still the one it was made under.
+  activeId = read(pick)?.activeId
   const check = setInterval(() => {
     if (read(ctx.visible)) {
       void checkActiveProject()
@@ -270,17 +326,23 @@ export function setup(ctx: PanelContext): () => void {
     (version) => set(pluginVersion, version),
     () => {}
   )
+  // Without an answer the dropdown keeps the projects from the last open, and always the shown one.
+  void plugin.request('projects.list', undefined, { timeoutMs: 15000 }).then(
+    (list) => set(projects, list),
+    () => {}
+  )
   // Opening shows the last project's cached list at once; the first load swaps it if the project differs.
   const last = read(lastProjectId)
   const cached = last ? read(cache)[last] : undefined
   if (cached) {
+    set(shownProject, cached.list.project)
     set(issueList, cached.list)
     set(boards, cached.boards)
   }
   return () => {
     ++loadSeq
     boardApplied = boardSeq
-    shownProject = null
+    set(shownProject, null)
     if (saveTimer) {
       void saveTemplates().catch(() => {})
     }
@@ -366,8 +428,8 @@ function openSession(session: Session, key: string): void {
     .catch(() => set(panelError, 'Could not open the session.'))
 }
 
-function setFilter(key: keyof Filters, value: string): void {
-  update(filters, (f) => ({ ...f, [key]: value }))
+function setFilter(project: ProjectRef, key: keyof Filters, value: string): void {
+  update(filters, (all) => ({ ...all, [project.id]: { ...(all[project.id] ?? NO_FILTERS), [key]: value } }))
   set(cardPage, 0)
 }
 
@@ -386,8 +448,9 @@ function toggleField(field: string, checked: boolean, boardFields: string[]): vo
 // Status comes from the project boards, so without a board Status field there is nothing to filter.
 const hasStatus = (board: BoardFields): boolean => board.fields.includes('Status')
 
-/** The filters in use: a saved Status filter is ignored while the project has no board Status. */
-const activeFilters = (board: BoardFields): Filters => (hasStatus(board) ? read(filters) : { ...read(filters), status: ANY })
+/** The project's filters in use: a saved Status filter is ignored while the project has no board Status. */
+const activeFilters = (project: ProjectRef, board: BoardFields): Filters =>
+  hasStatus(board) ? filtersOf(project) : { ...filtersOf(project), status: ANY }
 
 /** The issue's values on the project boards, by field name. */
 const valuesOf = (board: BoardFields, issue: Issue): Record<string, string> => board.values[issue.number] ?? {}
@@ -460,7 +523,7 @@ function chip(text: string, tone: Tone) {
 // Icon sizes in pixels: an agent beside a session's name, and a detail icon beside its worktree or branch.
 const AGENT_ICON_PX = 12
 const DETAIL_ICON_PX = 12
-// The plugin's rocket beside the project name above the prompt template.
+// The plugin's rocket beside the project dropdown.
 const PROJECT_ICON_PX = 16
 // The corner of an issue's card that Start or its activity sits in, as wide as an xs icon button.
 const CORNER_PX = 24
@@ -781,7 +844,7 @@ function SectionBody({ description, children }: { description: string; children?
 // The filter dropdowns sit two to a row with no visible labels: each one's "any" option names its field,
 // and the hidden label stays its accessible name.
 function FilterControls({ current, board, applied }: { current: ReadyIssueList; board: BoardFields; applied: number }) {
-  const f = read(filters)
+  const f = filtersOf(current.project)
   const { issues } = current
   const statuses = issues.map((i) => valuesOf(board, i).Status ?? null)
   const hasNoMilestone = issues.some((i) => !i.milestone)
@@ -793,7 +856,7 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
             labelHidden
             label="Status"
             value={f.status}
-            onChange={(v) => setFilter('status', v)}
+            onChange={(v) => setFilter(current.project, 'status', v)}
             options={options(
               [{ value: ANY, label: 'Any status' }, ...(statuses.some((s) => !s) ? [{ value: NONE, label: 'No status' }] : [])],
               statuses,
@@ -806,7 +869,7 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
           labelHidden
           label="Assignee"
           value={f.assignee}
-          onChange={(v) => setFilter('assignee', v)}
+          onChange={(v) => setFilter(current.project, 'assignee', v)}
           options={options(
             [
               { value: ANY, label: 'Any assignee' },
@@ -821,21 +884,21 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
           labelHidden
           label="Label"
           value={f.label}
-          onChange={(v) => setFilter('label', v)}
+          onChange={(v) => setFilter(current.project, 'label', v)}
           options={options([{ value: ANY, label: 'Any label' }], issues.flatMap((i) => i.labels), f.label)}
         />
         <Select
           labelHidden
           label="Author"
           value={f.author}
-          onChange={(v) => setFilter('author', v)}
+          onChange={(v) => setFilter(current.project, 'author', v)}
           options={options([{ value: ANY, label: 'Any author' }], issues.map((i) => i.author), f.author)}
         />
         <Select
           labelHidden
           label="Milestone"
           value={f.milestone}
-          onChange={(v) => setFilter('milestone', v)}
+          onChange={(v) => setFilter(current.project, 'milestone', v)}
           options={options(
             [{ value: ANY, label: 'Any milestone' }, ...(hasNoMilestone ? [{ value: NONE, label: 'No milestone' }] : [])],
             issues.map((i) => i.milestone),
@@ -846,7 +909,7 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
           labelHidden
           label="Issue type"
           value={f.type}
-          onChange={(v) => setFilter('type', v)}
+          onChange={(v) => setFilter(current.project, 'type', v)}
           options={options([{ value: ANY, label: 'Any type' }], issues.map((i) => i.type), f.type)}
         />
       </Grid>
@@ -857,7 +920,7 @@ function FilterControls({ current, board, applied }: { current: ReadyIssueList; 
             variant="ghost"
             icon="close"
             onPress={() => {
-              set(filters, NO_FILTERS)
+              update(filters, ({ [current.project.id]: _, ...rest }) => rest)
               set(cardPage, 0)
             }}
           >
@@ -932,10 +995,41 @@ export default function Panel() {
   return (
     <Box height="100%" gap="sm">
       <Box grow scroll="y">
-        <PanelBody />
+        {/* The dropdown stays in every state, so another project can be picked while one loads or fails. */}
+        <Stack gap="md">
+          <ProjectPicker />
+          <PanelBody />
+        </Stack>
       </Box>
       <Feedback />
     </Box>
+  )
+}
+
+/** The project list, plus the shown project while the list has not loaded or no longer has it. */
+function projectOptions(list: ProjectRef[], current: ProjectRef | null): { value: string; label: string }[] {
+  const all = current && !list.some((p) => p.id === current.id) ? [...list, current] : list
+  return all.map((p) => ({ value: p.id, label: p.name }))
+}
+
+// The plugin's logo beside a dropdown of the GitHub-backed Orca projects, on the shown one.
+function ProjectPicker() {
+  const current = read(shownProject)
+  const options = projectOptions(read(projects), current)
+  return (
+    <Row gap="xs" align="center">
+      <Icon src="assets/icon.png" alt="" px={PROJECT_ICON_PX} />
+      <Box grow minWidth={0}>
+        <Select
+          label="Project"
+          labelHidden
+          value={current?.id}
+          placeholder="Select a project"
+          options={options}
+          onChange={pickProject}
+        />
+      </Box>
+    </Row>
   )
 }
 
@@ -962,14 +1056,14 @@ function PanelBody() {
     return (
       <EmptyState
         title="No GitHub repository"
-        description="Select a workspace with a GitHub repository to see the issues."
+        description="Pick a project above, or select a workspace with a GitHub repository, to see the issues."
         icon="branch"
       />
     )
   }
   const { project, issues } = current
   const board = read(boards)
-  const f = activeFilters(board)
+  const f = activeFilters(project, board)
   const applied = (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => f[k] !== ANY).length
   const query = read(search)
   const visible = issues.filter((issue) => matches(issue, valuesOf(board, issue), f, current.viewer) && matchesSearch(issue, query))
@@ -996,12 +1090,6 @@ function PanelBody() {
           onToggle={toggle('template')}
         >
           <Stack gap="md">
-            <Row gap="xs" align="center">
-              <Icon src="assets/icon.png" alt="" px={PROJECT_ICON_PX} />
-              <Text size="sm" tone="neutral">
-                {project.name}
-              </Text>
-            </Row>
             <Textarea
               label={`${project.name} prompt template`}
               labelHidden

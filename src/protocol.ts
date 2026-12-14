@@ -56,7 +56,7 @@ export type Session = {
   workingKey?: string | null
 }
 
-/** What the panel shows: the focused workspace's project, its open issues and their worktrees. */
+/** What the panel shows: the chosen project, by default the focused workspace's, its open issues and their worktrees. */
 export type IssueList =
   | { kind: 'no-project' }
   /** The issues could not load; `message` says why and what to do. */
@@ -76,9 +76,14 @@ export type IssueList =
 
 declare module 'orca' {
   interface PluginRequests {
-    /** The project of the worktree selected in the sidebar and its issues' sessions, fast: no GitHub call. */
-    'project.active': { output: { project: ProjectRef | null; sessions: Record<number, Session> } }
-    /** The issue list for the project of the focused workspace. */
+    /**
+     * The project of the worktree selected in the sidebar, fast: no GitHub call. `sessions` are the issue
+     * sessions of `projectId`, the project the panel shows, or of the selected project without one.
+     */
+    'project.active': { input: { projectId?: string }; output: { project: ProjectRef | null; sessions: Record<number, Session> } }
+    /** The Orca projects backed by GitHub repos, for the project dropdown, sorted by name. */
+    'projects.list': { output: ProjectRef[] }
+    /** The issue list for a project. */
     'issues.load': { input: { projectId: string }; output: IssueList }
     /** The repo's GitHub project board fields; rejects when the board query fails. */
     'boardFields.load': { input: { repo: string }; output: BoardFields }

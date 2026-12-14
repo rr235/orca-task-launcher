@@ -11,6 +11,7 @@ const section = (title: string) => ({ type: 'Text', text: title }) as const
 const arrow = (title: string) => ({ type: 'IconButton', label: new RegExp(`^(Open|Close) ${title}$`) }) as const
 
 const PROJECT = { id: 'github:acme/web', repo: 'acme/web', name: 'Web' }
+const API = { id: 'github:acme/api', repo: 'acme/api', name: 'API' }
 const ISSUE: Issue = {
   number: 159,
   title: 'Show the saved theme on reload',
@@ -63,6 +64,7 @@ const worker = (requests: MockRequests = {}, storage?: Record<string, JsonValue>
     storage,
     requests: {
       'project.active': () => at(PROJECT),
+      'projects.list': () => [API, PROJECT],
       'issues.load': () => READY,
       'boardFields.load': () => BOARDS,
       'plugin.version': () => VERSION,
@@ -211,7 +213,7 @@ test('a load error shows its own message', async () => {
 })
 
 test('without boards, every issue shows, with no Status filter, even one saved earlier', async () => {
-  const view = await open({ host: host(READY, STARTED, NO_BOARDS).host, persisted: { plugin: { filters: stored(SAVED_READY, 2) } } })
+  const view = await open({ host: host(READY, STARTED, NO_BOARDS).host, persisted: { plugin: { filters: stored({ [PROJECT.id]: SAVED_READY }, 3) } } })
   assert.ok(view.find({ label: 'Start #159' }))
   assert.ok(view.find({ label: 'Start #62' }))
   await view.press(arrow('Filter'))
@@ -224,7 +226,7 @@ test('an answer with no boards replaces cached board filters, and returning fiel
   let boards: BoardFields = NO_BOARDS
   const view = await open({
     host: worker({ 'boardFields.load': () => boards }),
-    persisted: { plugin: { issueLists: { [PROJECT.id]: { list: READY, boards: BOARDS } }, filters: stored(SAVED_READY, 2) } }
+    persisted: { plugin: { issueLists: { [PROJECT.id]: { list: READY, boards: BOARDS } }, filters: stored({ [PROJECT.id]: SAVED_READY }, 3) } }
   })
   assert.ok(view.find({ label: 'Start #159' }))
   assert.ok(view.find({ label: 'Start #62' }))
@@ -286,7 +288,7 @@ test('a delayed board answer from the previous repo cannot filter the current re
         throw new Error('No board access for the new repo')
       }
     }),
-    persisted: { plugin: { filters: stored(SAVED_READY, 2) } }
+    persisted: { plugin: { filters: stored({ [PROJECT.id]: SAVED_READY }, 3) } }
   })
   const loading = view.emit('workspace.changed', { context: null })
   await until(view, () => view.find({ label: 'Start #159' }))
@@ -629,7 +631,7 @@ test('a filter that matches none of the cached first issues does not say that no
   const loaded = held<IssueList>()
   const filterMe = { status: '*any', assignee: '*me', label: '*any', author: '*any', milestone: '*any', type: '*any' }
   const h = worker({ 'issues.load': () => loaded.promise, 'boardFields.load': () => MANY_BOARDS })
-  const view = await mount(panel, { host: h, persisted: { plugin: { ...persisted.plugin, filters: stored(filterMe, 2) } } })
+  const view = await mount(panel, { host: h, persisted: { plugin: { ...persisted.plugin, filters: stored({ [PROJECT.id]: filterMe }, 3) } } })
   const refreshed = view.emit('workspace.changed', { context: null })
   // #1, assigned to the viewer, is past the cached first 100.
   await until(view, () => view.find({ text: 'None of these issues match the filters.' }))
@@ -796,4 +798,174 @@ test('Request a feature opens the feature request form', async () => {
     'https://github.com/rr235/orca-task-launcher/issues/new?template=feature_request.yml'
   )
   await view.unmount()
+})
+
+const API_LIST: IssueList = { ...READY, project: API, issues: [{ ...BACKLOG, number: 7, url: 'https://github.com/acme/api/issues/7' }] }
+const API_SESSION: Session = { ...SESSION, worktreeId: 'repo::/w/issue-7', name: 'issue-7-api', branch: 'issue-7-api' }
+
+/** A worker with Web and API projects, Web focused; `project.active` answers the sessions of the asked-for project. */
+function twoProjects() {
+  const state = { active: PROJECT as ProjectRef | null, apiSessions: {} as Record<number, Session>, starts: [] as unknown[], sessionsAsked: [] as unknown[] }
+  const list = (id: string): IssueList => (id === API.id ? { ...API_LIST, sessions: state.apiSessions } : READY)
+  const h = worker({
+    'project.active': (input: { projectId?: string }) => {
+      state.sessionsAsked.push(input?.projectId)
+      const id = input?.projectId ?? state.active?.id
+      return at(state.active, id ? (list(id) as ReadyList).sessions : {})
+    },
+    'issues.load': (input: { projectId: string }) => list(input.projectId),
+    'issue.start': (input: unknown) => {
+      state.starts.push(input)
+      state.apiSessions = { 7: API_SESSION }
+      return null
+    }
+  })
+  return { h, state }
+}
+type ReadyList = Extract<IssueList, { kind: 'ready' }>
+
+test('the project dropdown lists the projects on the shown one, and picking one shows its issues', async () => {
+  const { h } = twoProjects()
+  const view = await open({ host: h })
+  await view.settled()
+  const select = view.find({ type: 'Select', label: 'Project' })
+  assert.equal(select?.props.value, PROJECT.id)
+  assert.deepEqual(select?.props.options, [{ value: API.id, label: 'API' }, { value: PROJECT.id, label: 'Web' }])
+  await view.select({ label: 'Project' }, API.id)
+  assert.ok(view.find({ label: 'Start #7' }))
+  assert.equal(view.find({ label: 'Start #159' }), null)
+  assert.ok(view.find({ label: 'API prompt template' }))
+  assert.equal(view.find({ type: 'Select', label: 'Project' })?.props.value, API.id)
+  await view.unmount()
+})
+
+test('a picked project stays through checks and workspace events until the focused project changes', async () => {
+  const { h, state } = twoProjects()
+  const view = await open({ host: h })
+  await view.select({ label: 'Project' }, API.id)
+  await panel.checkActiveProject()
+  await view.emit('workspace.changed', { context: null })
+  await view.settled()
+  assert.ok(view.find({ label: 'Start #7' }))
+  // The session check asks for the picked project's sessions.
+  state.apiSessions = { 7: API_SESSION }
+  await panel.checkActiveProject()
+  await view.settled()
+  assert.equal(state.sessionsAsked.at(-1), API.id)
+  assert.ok(view.find({ text: 'issue-7-api' }))
+  state.active = null
+  await panel.checkActiveProject()
+  await view.settled()
+  assert.ok(view.find({ label: 'No GitHub repository' }))
+  await view.unmount()
+})
+
+test('Start on a picked project starts it there and the list stays on that project', async () => {
+  const { h, state } = twoProjects()
+  const view = await open({ host: h })
+  await view.select({ label: 'Project' }, API.id)
+  await view.press({ label: 'Start #7' })
+  assert.deepEqual(state.starts, [{ projectId: API.id, repo: API.repo, issue: API_LIST.kind === 'ready' ? API_LIST.issues[0] : null }])
+  assert.ok(view.find({ text: 'issue-7-api' }))
+  assert.equal(view.find({ label: 'Start #159' }), null)
+  await view.unmount()
+})
+
+test('without a focused GitHub project, a project can be picked from the dropdown', async () => {
+  const { h, state } = twoProjects()
+  state.active = null
+  const view = await open({ host: h })
+  await view.settled()
+  assert.ok(view.find({ label: 'No GitHub repository' }))
+  assert.equal(view.find({ type: 'Select', label: 'Project' })?.props.value, undefined)
+  await view.select({ label: 'Project' }, API.id)
+  assert.ok(view.find({ label: 'Start #7' }))
+  await view.unmount()
+})
+
+test('a pick survives reopening while the focused project stays, and gives way once it changes', async () => {
+  const { h, state } = twoProjects()
+  const first = await open({ host: h })
+  await first.select({ label: 'Project' }, API.id)
+  const persisted = { plugin: first.persisted.plugin }
+  await first.unmount()
+  const same = await open({ host: h, persisted })
+  await same.settled()
+  assert.ok(same.find({ label: 'Start #7' }))
+  const kept = { plugin: same.persisted.plugin }
+  await same.unmount()
+  state.active = { ...PROJECT, id: 'github:acme/docs', repo: 'acme/docs', name: 'Docs' }
+  const moved = await open({ host: worker({ 'project.active': () => at(state.active), 'issues.load': () => ({ ...READY, project: state.active! }) }), persisted: kept })
+  await moved.settled()
+  assert.equal(moved.find({ label: 'Start #7' }), null)
+  assert.ok(moved.find({ label: 'Docs prompt template' }))
+  await moved.unmount()
+})
+
+test('each project keeps its own filters, and switching projects never carries one over', async () => {
+  const { h } = twoProjects()
+  const view = await open({ host: h })
+  await view.press(arrow('Filter'))
+  await view.select({ label: 'Label' }, '=ui')
+  assert.equal(view.find({ label: 'Start #62' }), null)
+  await view.select({ label: 'Project' }, API.id)
+  assert.ok(view.find({ label: 'Start #7' }))
+  assert.ok(view.find(section('Filter')))
+  await view.select({ label: 'Project' }, PROJECT.id)
+  assert.ok(view.find(section('Filter (1)')))
+  assert.equal(view.find({ label: 'Start #62' }), null)
+  await view.unmount()
+})
+
+test('filters saved for every project at once are dropped', async () => {
+  const view = await open({ host: worker(), persisted: { plugin: { filters: stored(SAVED_READY, 2) } } })
+  assert.ok(view.find({ label: 'Start #62' }))
+  assert.ok(view.find(section('Filter')))
+  await view.unmount()
+})
+
+test('the project picker stays visible before projects load and when the lookup fails', async () => {
+  const view = await mount(panel.default, { host: worker() })
+  try {
+    assert.ok(view.find({ label: 'Loading issues' }))
+    assert.ok(view.find({ type: 'Select', label: 'Project' }))
+  } finally {
+    await view.unmount()
+  }
+  const failed = await open({ host: worker({
+    'projects.list': () => { throw new Error('offline') },
+    'project.active': () => { throw new Error('offline') }
+  }) })
+  try {
+    assert.ok(failed.find({ text: 'Could not load the issues.' }))
+    assert.ok(failed.find({ type: 'Select', label: 'Project' }))
+  } finally {
+    await failed.unmount()
+  }
+})
+
+test('a project picked before the workspace lookup survives reopening', async () => {
+  const active = held<ReturnType<typeof at>>()
+  const { h } = twoProjects()
+  const first = await mount(panel, { host: worker({
+    'project.active': () => active.promise,
+    'issues.load': () => API_LIST
+  }) })
+  const loading = first.emit('workspace.changed', { context: null })
+  const selected = first.select({ label: 'Project' }, API.id)
+  try {
+    await until(first, () => first.find({ label: 'Start #7' }))
+  } finally {
+    active.resolve(at(PROJECT))
+    await Promise.all([loading, selected])
+    await first.unmount()
+  }
+  assert.deepEqual(first.errors, [])
+  const persisted = { plugin: first.persisted.plugin }
+  const reopened = await open({ host: h, persisted })
+  try {
+    assert.ok(reopened.find({ label: 'Start #7' }))
+  } finally {
+    await reopened.unmount()
+  }
 })

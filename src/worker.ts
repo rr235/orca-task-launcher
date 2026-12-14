@@ -159,10 +159,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // The panel checks this every few seconds, so it also carries the sessions: their names change as agents work.
-  orca.panels.handle('project.active', async () => {
+  orca.panels.handle('project.active', async (input) => {
     const { project, psJson, listJson } = await activeProject()
-    return { project, sessions: project ? sessionsFor(project.id, listJson, psJson) : {} }
+    const shown = input.projectId ?? project?.id
+    return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {} }
   })
+  orca.panels.handle('projects.list', () => listProjects(log))
   orca.panels.handle('issues.load', loadIssues)
   orca.panels.handle('boardFields.load', loadBoardFields)
   orca.panels.handle('issue.start', (input) => {
