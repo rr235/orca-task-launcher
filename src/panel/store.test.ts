@@ -140,6 +140,7 @@ test('running a command or opening a session of another project keeps the select
     'project.active': () => ({ project: active, sessions: {}, open: [], bots: [] }),
     'issues.load': forProject,
     'workflow.start': () => ((active = API), null),
+    'workflow.show': () => ((active = API), null),
     'session.focus': () => ((active = null), null)
   })
   const { store } = panel

@@ -207,6 +207,16 @@ export function workflowRunner(orca: OrcaWorkerApi) {
     return pending
   }
 
+  /** Brings the workflow's terminal to the front; never runs its command. */
+  async function show(id: string): Promise<null> {
+    const { terminal } = await stateNow(await store.workflow(id))
+    if (!terminal) {
+      throw invalid('It has no open terminal.')
+    }
+    await switchTerminal(terminal)
+    return null
+  }
+
   async function stop(id: string): Promise<null> {
     // The terminal it is watched in: never a terminal of another service on its port.
     const live = (await stateNow(await store.workflow(id))).terminal
@@ -264,5 +274,5 @@ export function workflowRunner(orca: OrcaWorkerApi) {
     return null
   }
 
-  return { load, start, stop, save, reorder, delete: remove }
+  return { load, start, show, stop, save, reorder, delete: remove }
 }

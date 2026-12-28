@@ -203,6 +203,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { workflows: list, projects }
   })
   orca.panels.handle('workflow.start', ({ id }) => workflows.start(id))
+  orca.panels.handle('workflow.show', ({ id }) => workflows.show(id))
   orca.panels.handle('workflow.stop', ({ id }) => workflows.stop(id))
   orca.panels.handle('workflow.save', async (input) => workflows.save(input, await workflowProjects()))
   orca.panels.handle('workflow.delete', ({ id }) => workflows.delete(id))

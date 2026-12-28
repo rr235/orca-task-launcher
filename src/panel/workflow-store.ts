@@ -155,10 +155,9 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
     changed()
   }
 
-  /** Brings a running workflow's terminal to the front. */
+  /** Brings a workflow's terminal to the front. */
   async function show(id: string): Promise<void> {
-    // The worker shows the terminal of a workflow that already runs instead of running it again.
-    await keepProject(orca.plugin.request('workflow.start', { id }, { timeoutMs: 60000 })).catch(() => commit({ error: 'Could not show the terminal.' }))
+    await keepProject(orca.plugin.request('workflow.show', { id }, { timeoutMs: 60000 })).catch(() => commit({ error: 'Could not show the terminal.' }))
   }
 
   /** Shows a workflow's steps, or hides them. */

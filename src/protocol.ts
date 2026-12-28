@@ -171,6 +171,8 @@ declare module 'orca' {
     'workflows.load': { output: WorkflowList }
     /** Runs the workflow in its open terminal, else in a new one; when it already runs, shows its terminal. */
     'workflow.start': { input: { id: string }; output: null }
+    /** Shows the workflow's open terminal, and never runs its command. */
+    'workflow.show': { input: { id: string }; output: null }
     /** Closes the workflow's terminal. */
     'workflow.stop': { input: { id: string }; output: null }
     /** Adds a workflow, or changes the one with this `id`. While it runs, its steps and project stay. */
