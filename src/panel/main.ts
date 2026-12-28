@@ -288,6 +288,8 @@ async function saveWorkflows(request: () => Promise<void>, done: string): Promis
 }
 
 const searchField = (): HTMLInputElement | null => document.querySelector('[data-input="search"]')
+/** Where focus goes when a filter's button is gone: inside the open popover, else the search. */
+const filterFocus = (): HTMLElement | null => (state.popover ? pop.querySelector('button') : searchField())
 
 function eraseSearch(): void {
   store.set({ search: '' })
@@ -401,12 +403,12 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
   insert: insertVariable,
   filter: (v, button) => {
     store.toggleFilter(button.dataset.filter as FilterKey, v)
-    // The last filter in use takes its row of buttons with it.
-    focusIfLost(searchField())
+    // The last filter in use takes its row of buttons with it, and a value past the shown ones goes once unpicked.
+    focusIfLost(filterFocus())
   },
   'clear-filters': () => {
     store.setFilters(noFilters())
-    focus(state.popover ? pop.querySelector('button') : searchField())
+    focus(filterFocus())
   },
   'all-options': (v) => store.showAllOptions(v as FilterKey),
   clear: () => {
