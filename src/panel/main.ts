@@ -13,6 +13,12 @@ const pop = document.getElementById('pop') as HTMLElement
 const announcer = document.getElementById('announce') as HTMLElement
 const find = (selector: string): HTMLElement | null => document.querySelector<HTMLElement>(selector)
 const focus = (element: HTMLElement | null | undefined): void => element?.focus({ preventScroll: true })
+/** Moves focus only when the control that had it is gone, never from where the person went meanwhile. */
+const focusIfLost = (element: HTMLElement | null | undefined): void => {
+  if (document.activeElement === document.body) {
+    focus(element)
+  }
+}
 const announce = (text: string): void => void (announcer.textContent = text)
 const animates = (): boolean => matchMedia('(prefers-reduced-motion: no-preference)').matches
 
@@ -151,6 +157,10 @@ function place(): void {
 const titleHeight = (): number => body.querySelector<HTMLElement>('.section > header')?.offsetHeight ?? 0
 /** What scrolls the row: the commands have a list of their own. */
 const scrollerOf = (row: Element): Element => row.closest('.wf-list') ?? body
+function inView(row: Element): boolean {
+  const [box, place] = [scrollerOf(row).getBoundingClientRect(), row.getBoundingClientRect()]
+  return place.bottom > box.top && place.top < box.bottom
+}
 
 // While a row or a section opens, the list follows only the part of it that would be cut off at the bottom, and stops
 // at the first scroll, press or key.
@@ -273,7 +283,7 @@ async function saveWorkflows(request: () => Promise<void>, done: string): Promis
   if (state.workflows.mode !== mode) {
     announce(done)
     // A deleted command's row is gone.
-    focus(find(opener) ?? find('[data-action="wf-manage"]'))
+    focusIfLost(find(opener) ?? find('[data-action="wf-manage"]'))
   }
 }
 
@@ -389,7 +399,11 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     focus(find('[data-action="popover"][data-value="project"]'))
   },
   insert: insertVariable,
-  filter: (v, button) => store.toggleFilter(button.dataset.filter as FilterKey, v),
+  filter: (v, button) => {
+    store.toggleFilter(button.dataset.filter as FilterKey, v)
+    // The last filter in use takes its row of buttons with it.
+    focusIfLost(searchField())
+  },
   'clear-filters': () => {
     store.setFilters(noFilters())
     focus(state.popover ? pop.querySelector('button') : searchField())
@@ -429,7 +443,13 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
   start: (v) => {
     const issue = issueOf(v)
     if (issue) {
-      void store.start(issue).then(() => follow(`[data-n="${v}"]`))
+      void store.start(issue).then(() => {
+        const row = find(`[data-n="${v}"]`)
+        // A Start takes a while: the list stays where the person has scrolled to since.
+        if (row && inView(row)) {
+          follow(`[data-n="${v}"]`)
+        }
+      })
     }
   },
   'open-session': (v, button) => {
@@ -443,9 +463,7 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     store.toggleFavourite(v)
     announce(state.saved.favourites.includes(v) ? 'Added to favourites.' : 'Removed from favourites.')
     // Its row in the favourites is gone once it is removed there.
-    if (document.activeElement === document.body) {
-      focus(find('[data-key="section-favourites"] .star') ?? find('[data-key="section-favourites"] .section-title'))
-    }
+    focusIfLost(find('[data-key="section-favourites"] .star') ?? find('[data-key="section-favourites"] .section-title'))
   },
   'open-url': openUrl,
   feature: () => openUrl(FEATURE_FORM),
@@ -579,10 +597,7 @@ function escape(target: Element): boolean {
     return true
   }
   // The focused row, else the last open one in view.
-  const visible = [...document.querySelectorAll('.issue.expanded, .wf-item.expanded')].filter((row) => {
-    const [box, place] = [scrollerOf(row).getBoundingClientRect(), row.getBoundingClientRect()]
-    return place.bottom > box.top && place.top < box.bottom
-  })
+  const visible = [...document.querySelectorAll('.issue.expanded, .wf-item.expanded')].filter(inView)
   const row = target.closest('.issue.expanded, .wf-item.expanded') ?? visible.at(-1)
   const title = row?.querySelector<HTMLElement>('.issue-title, .wf-main')
   title?.click()
@@ -672,7 +687,7 @@ document.addEventListener('drop', (event) => {
   event.preventDefault()
   const over = sortable(event)
   const to = state.workflows.list?.findIndex((w) => w.id === over?.dataset.item) ?? -1
-  if (dragged?.dataset.item && to >= 0) {
+  if (dragged?.dataset.item && over !== dragged && to >= 0) {
     moveWorkflow(dragged.dataset.item, to)
   }
 })
