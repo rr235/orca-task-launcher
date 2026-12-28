@@ -15,7 +15,7 @@ export function agentImage(agent: string | null, size: number): string {
 }
 
 /** The session's agent; half of it joined to the outline of a tab when its workspace has other tabs. */
-const sessionImage = (s: OpenSession): string => (s.otherTabs ? `<span class="tabs-img${s.agent === 'claude' || s.agent === 'codex' ? ` ${s.agent}` : ''}">${agentImage(s.agent, 15)}</span>` : agentImage(s.agent, 15))
+const sessionImage = (s: OpenSession): string => (s.otherTabs ? `<span class="tabs-img${s.agent === 'claude' || s.agent === 'codex' ? ` ${s.agent}` : ''}">${agentImage(s.agent, 13)}</span>` : agentImage(s.agent, 13))
 /** What a press on the session does. */
 const openHint = (s: OpenSession): string => (s.otherTabs ? `Open the workspace of ${s.title}, which has several tabs open` : `Open ${s.title}`)
 
@@ -36,7 +36,7 @@ const stateDot = (state: OpenSession['state']): string =>
 /** The star of the session or bot `key`. */
 function star(state: State, key: string, name: string): string {
   const picked = state.saved.favourites.includes(key)
-  return `<button class="square star" ${act('favourite', key)} ${pressed(picked)} ${tip(`${picked ? 'Remove' : 'Add'} ${name} ${picked ? 'from' : 'to'} favourites`)}>${icon('star', 16)}</button>`
+  return `<button class="square star" ${act('favourite', key)} ${pressed(picked)} ${tip(`${picked ? 'Remove' : 'Add'} ${name} ${picked ? 'from' : 'to'} favourites`)}>${icon('star', 13)}</button>`
 }
 
 type Favourite = { key: string; worktreeId: string; session: string; image: string; title: string; hint: string; state: OpenSession['state']; closed?: boolean }
@@ -71,14 +71,14 @@ function sessionRow(state: State, s: OpenSession): string {
   const workspace = s.workspace === s.title ? '' : s.workspace
   // A branch says which workspace of the project it is; a folder without one goes by its own name.
   const home = s.bot ? workspace : s.branch || !workspace || workspace === s.project ? s.project : `${s.project} / ${workspace}`
-  const place = [home ? `${icon('folder', 13)}<span>${esc(home)}</span>` : '', s.branch ? `${icon('branch', 13)}<span>${esc(s.branch)}</span>` : ''].join('')
+  const place = [home ? `${icon('folder', 12)}<span>${esc(home)}</span>` : '', s.branch ? `${icon('branch', 12)}<span>${esc(s.branch)}</span>` : ''].join('')
   return `<article class="open-session" data-key="open-session-${esc(s.key)}">
     <div class="open-line"><button class="open-main" ${open(s.key)} title="${esc(openHint(s))}">
       ${s.bot ? botImage(state, s.worktreeId) : sessionImage(s)}
-      <span class="open-copy"><span class="open-title">${esc(s.title)}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${stateDot(s.state)}</span>${place && `<span class="path">${place}</span>`}</span>
+      <span class="open-copy"><span class="open-title"><span class="open-name">${esc(s.title)}</span>${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${stateDot(s.state)}</span>${place && `<span class="path">${place}</span>`}</span>
     </button>${s.bot ? star(state, s.worktreeId, s.workspace) : star(state, s.key, s.title)}</div>
     ${allAgents(s.subagents)
-      .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 13)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span>${stateOf(agent) === 'waiting' ? stateDot('waiting') : '<span class="signal live" role="img" aria-label="Working"></span>'}</button>`)
+      .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 11)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span>${stateOf(agent) === 'waiting' ? stateDot('waiting') : '<span class="signal live" role="img" aria-label="Working"></span>'}</button>`)
       .join('')}
   </article>`
 }
