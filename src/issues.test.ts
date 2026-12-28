@@ -1,6 +1,7 @@
 // Reads of real `orca` and `gh` output shapes, trimmed to the fields used.
 import { assert, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   activeProjectId,
   agentIcon,
@@ -403,45 +404,41 @@ test('the panel and the files it imports use no Node modules, which its frame ca
     seen.add(file)
     const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
     assert.equal(/from\s+['"]node:/.test(source), false, `${file} imports a Node module`)
-    for (const [, relative] of source.matchAll(/from\s+['"]\.\/([\w.-]+)['"]/g)) {
-      visit(/\.tsx?$/.test(relative!) ? relative! : `${relative}.ts`)
+    for (const [, relative] of source.matchAll(/from\s+['"](\.[\w./-]+)['"]/g)) {
+      visit(`${join(dirname(file), relative!)}.ts`)
     }
   }
-  visit('panel.tsx')
-  assert.ok(seen.has('issues.ts') && seen.has('protocol.ts'))
+  visit('panel/main.ts')
+  assert.ok(seen.has('issues.ts') && seen.has('workflows/shared.ts'))
 })
 
-test('an agent at work has its icon in colour, and every icon ships with the plugin', () => {
-  assert.equal(agentIcon('claude', 'dark', true), 'assets/agents/claude.png')
-  assert.equal(agentIcon('claude', 'dark', false), 'assets/agents/claude-dark.png')
-  assert.equal(agentIcon('gemini', 'dark', true), null)
+test('every agent icon ships with the plugin, and other agents have none', () => {
   for (const agent of ['claude', 'codex']) {
-    for (const scheme of ['dark', 'light']) {
-      for (const working of [true, false]) {
-        readFileSync(new URL(`../${agentIcon(agent, scheme, working)}`, import.meta.url))
-      }
-    }
+    readFileSync(new URL(`../${agentIcon(agent)}`, import.meta.url))
   }
+  assert.equal(agentIcon('gemini'), null)
+  assert.equal(agentIcon(null), null)
 })
 
 test('every open session shows, with an issue or without, and holds its place as agents change state', () => {
   const agent = (paneKey: string, state: string, more = {}) => ({ paneKey, state, agentType: 'claude', conversationName: `Task ${paneKey}`, ...more })
   const rows = (state: string) => [
     { worktreeId: 'r1::/web', repo: 'Web', displayName: 'main', branch: 'refs/heads/main', sortOrder: 1, agents: [agent('t2:b', state), agent('t1:a', 'blocked'), agent('t3:c', 'done', { hasLivePty: false })] },
-    { worktreeId: 'r1::/web-42', repo: 'Web', displayName: 'issue-42', branch: 'refs/heads/issue-42', linkedIssue: 42, sortOrder: 2, agents: [agent('t4:d', 'working'), agent('t5:e', 'working', { parentPaneKey: 't4:d' }), agent('t6:f', 'done', { parentPaneKey: 't4:d' })] },
+    { worktreeId: 'r1::/web-42', repo: 'Web', displayName: 'issue-42', branch: 'refs/heads/issue-42', linkedIssue: 42, sortOrder: 2, agents: [agent('t4:d', 'working'), agent('t5:e', 'working', { parentPaneKey: 't4:d' }), agent('t6:f', 'done', { parentPaneKey: 't4:d' }), agent('t6:g', 'working', { parentPaneKey: 't6:f' })] },
     { worktreeId: 'folder:1', repo: 'Notes', displayName: 'Vault', branch: null, sortOrder: 9, agents: [agent('t7:g', 'done')] },
-    { worktreeId: 'folder:2', repo: 'Bots', displayName: 'Helper', bot: 'bot-1', path: '/bots/helper', hostId: 'local', sortOrder: 1, agents: [agent('t8:h', 'working')] },
-    { worktreeId: 'folder:3', repo: 'Bots', displayName: 'Sweeper', bot: 'bot-2', path: '/bots/sweeper', hostId: 'server-1', sortOrder: 2, agents: [] },
-    { worktreeId: 'folder:4', repo: 'Bots', displayName: 'Old', bot: 'bot-3', isArchived: true, agents: [] },
-    { worktreeId: 'r2::/empty', repo: 'API', displayName: 'main', agents: [] }
+    { worktreeId: 'folder:2', repo: 'Bots', displayName: 'Helper', bot: 'bot-1', botHome: true, path: '/bots/helper', hostId: 'local', sortOrder: 1, agents: [agent('t8:h', 'working')] },
+    { worktreeId: 'folder:3', repo: 'Bots', displayName: 'Sweeper', bot: 'bot-2', botHome: true, path: '/bots/sweeper', hostId: 'server-1', sortOrder: 2, agents: [] },
+    { worktreeId: 'folder:4', repo: 'Bots', displayName: 'Old', bot: 'bot-3', botHome: true, isArchived: true, agents: [] },
+    { worktreeId: 'r2::/made', repo: 'API', displayName: 'made', bot: 'bot-1', agents: [agent('t9:i', 'working', { parentPaneKey: 't8:h' }), agent('t9:j', 'blocked', { parentPaneKey: 't9:i' })] }
   ]
   const open = (state: string) => openSessions(JSON.stringify({ result: { worktrees: rows(state) } }))
   assert.deepEqual(
     open('working').map((s) => [s.key, s.state, s.project, s.workspace, s.branch, s.issue, s.subagents.map((a) => a.key)]),
     [
+      ['t9:i', 'working', 'API', 'made', null, null, ['t9:j']],
       ['t8:h', 'working', 'Bots', 'Helper', null, null, []],
       ['t7:g', 'idle', 'Notes', 'Vault', null, null, []],
-      ['t4:d', 'working', 'Web', 'issue-42', 'issue-42', 42, ['t5:e']],
+      ['t4:d', 'working', 'Web', 'issue-42', 'issue-42', 42, ['t5:e', 't6:g']],
       ['t1:a', 'waiting', 'Web', 'main', 'main', null, []],
       ['t2:b', 'working', 'Web', 'main', 'main', null, []]
     ]

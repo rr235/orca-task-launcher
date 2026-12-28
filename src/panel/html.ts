@@ -11,17 +11,20 @@ export const tip = (text: string): string => `title="${esc(text)}" aria-label="$
 export const pressed = (on: boolean): string => `aria-pressed="${on}"`
 export const expanded = (on: boolean): string => `aria-expanded="${on}"`
 export const on = (condition: unknown, name: string): string => (condition ? ` ${name}` : '')
-export const amount = (n: number | string): string => `<span class="amount">${n}</span>`
+export const amount = (n: number | string): string => `<span class="amount">${esc(n)}</span>`
 export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
 
 export const option = (value: string, name: string, selected: boolean): string => `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(name)}</option>`
 
 export function searchBox(input: string, query: string, placeholder: string, label: string): string {
   return `<label class="searchbox">${icon('search', 18)}
-    <input type="search" data-input="${input}" maxlength="200" value="${esc(query)}" placeholder="${placeholder}" aria-label="${label}" autocomplete="off" spellcheck="false">
+    <input type="search" data-input="${esc(input)}" maxlength="200" value="${esc(query)}" placeholder="${esc(placeholder)}" aria-label="${esc(label)}" autocomplete="off" spellcheck="false">
     ${query ? `<button class="square" ${act('erase', input)} ${tip('Clear search')}>${icon('close', 15)}</button>` : '<kbd>/</kbd>'}
   </label>`
 }
+
+/** What a textarea holds: the parser drops one line break after the opening tag, so one goes before the text. */
+export const textareaText = (text: string): string => `\n${esc(text)}`
 
 /** A centred message in place of a list, with what to do about it. */
 export function empty(name: IconName, title: string, text = '', action = ''): string {

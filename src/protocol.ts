@@ -2,7 +2,7 @@
 
 import type { Tone } from './tones'
 
-/** The icon the project has in Orca. `version` changes when the picture does; `project.picture` has the picture itself. */
+/** The icon the project has in Orca. `version` changes when the picture does, and daily for one kept by address; `project.picture` has the picture itself. */
 export type ProjectIcon = { type: 'symbol'; name: string } | { type: 'emoji'; emoji: string } | { type: 'letters'; text: string } | { type: 'picture'; version: string }
 /** An Orca project backed by a GitHub repo: `id` is Orca's project id, `repo` is `owner/name`. */
 export type ProjectRef = { id: string; repo: string; name: string; /** The project's colour in Orca, as `#rrggbb`. */ color?: string; icon?: ProjectIcon }
@@ -37,7 +37,8 @@ export type BoardFields = {
 }
 /**
  * An agent session: `key` is its Orca pane, `title` its name as Orca shows it, `chat` whether it runs in a chat tab,
- * `working` whether the agent is mid-turn, and `subagents` the sessions it started that are still working.
+ * `working` whether the agent is mid-turn, `waiting` whether it needs the person, such as for a permission, and
+ * `subagents` the sessions it started that still do either.
  */
 export type AgentSession = {
   key: string
@@ -45,6 +46,7 @@ export type AgentSession = {
   agent: string | null
   chat: boolean
   working: boolean
+  waiting?: boolean
   /** Missing in lists cached before subagents were tracked. */
   subagents?: AgentSession[]
 }
@@ -66,9 +68,8 @@ export type OpenSession = {
   worktreeId: string
   title: string
   agent: string | null
-  /** `waiting` when the agent needs the person, such as for a permission. */
   state: 'working' | 'waiting' | 'idle'
-  /** The sessions it started that are still working. */
+  /** The sessions it started that still work or wait for the person. */
   subagents: AgentSession[]
   workspace: string
   branch: string | null
@@ -170,6 +171,8 @@ declare module 'orca' {
     'workflows.load': { output: WorkflowList }
     /** Runs the workflow in its open terminal, else in a new one; when it already runs, shows its terminal. */
     'workflow.start': { input: { id: string }; output: null }
+    /** Shows the workflow's open terminal, and never runs its command. */
+    'workflow.show': { input: { id: string }; output: null }
     /** Closes the workflow's terminal. */
     'workflow.stop': { input: { id: string }; output: null }
     /** Adds a workflow, or changes the one with this `id`. While it runs, its steps and project stay. */

@@ -9,7 +9,7 @@ import { terminalHandleFor } from './issues'
 // Orca lists at most this many terminals per workspace here; a session's terminal past it is not focused.
 const TERMINAL_LIMIT = '200'
 /** How the id of a folder workspace, one without a Git worktree, starts; the id is its CLI selector too. */
-export const FOLDER = 'folder:'
+const FOLDER = 'folder:'
 
 /** Shows the terminal that runs the session in `paneKey`, in the worktree `worktreeId`. */
 export async function focusTerminal(host: OrcaWorkerApi['host'], worktreeId: string, paneKey: string): Promise<void> {
