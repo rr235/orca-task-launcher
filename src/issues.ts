@@ -1,6 +1,6 @@
 // Pure reads of the `orca` and `gh` CLI output the issue list is built from, and the worktree create
 // command a Start runs. The worker does the I/O; everything here is testable without it.
-import type { AgentSession, BoardFields, Issue, IssueList, Session } from './protocol'
+import type { AgentSession, BoardFields, Bot, Issue, IssueList, OpenSession, Session } from './protocol'
 
 type WorktreeRow = {
   id?: string
@@ -23,7 +23,27 @@ type AgentRow = {
   displayName?: string | null
   prompt?: string | null
 }
-type PsRow = { worktreeId?: string; isActive?: boolean; agents?: AgentRow[] }
+type PsRow = {
+  worktreeId?: string
+  isActive?: boolean
+  agents?: AgentRow[]
+  /** Its open terminals; a chat is not one. */
+  liveTerminalCount?: number
+  /** The project's name, or the group a folder workspace is under. */
+  repo?: string
+  displayName?: string
+  branch?: string | null
+  linkedIssue?: number | null
+  isArchived?: boolean
+  /** The Orca bot whose own workspace this is. */
+  bot?: string | null
+  path?: string
+  /** The computer the workspace is on, `local` for Orca's own. */
+  hostId?: string
+  /** The workspace's place in Orca's sidebar, highest first; `manualOrder` wins when set. */
+  manualOrder?: number | null
+  sortOrder?: number | null
+}
 
 const worktreeRows = (listJson: string): WorktreeRow[] =>
   (JSON.parse(listJson) as { result?: { worktrees?: WorktreeRow[] } }).result?.worktrees ?? []
@@ -96,6 +116,51 @@ export function sessionsFor(projectId: string, listJson: string, psJson: string)
   return sessions
 }
 
+/** The workspace's place in Orca's sidebar, highest first. */
+const place = (row: PsRow): number => row.manualOrder ?? row.sortOrder ?? 0
+
+/** Orca's bots as its sidebar orders them, with an open session or without, and their folders on this computer. */
+export const botsOf = (psJson: string): (Omit<Bot, 'picture'> & { folder: string | null })[] =>
+  psRows(psJson)
+    .filter((row) => row.bot && row.worktreeId && !row.isArchived)
+    .sort((a, b) => place(b) - place(a))
+    .map((row) => ({ worktreeId: row.worktreeId as string, name: row.displayName || (row.bot as string), folder: (row.path && (row.hostId ?? 'local') === 'local' && row.path) || null }))
+
+/**
+ * Every agent session open in Orca, by project name and then as Orca's sidebar orders their workspaces, so
+ * the list holds still as agents change state. A workspace that `tabCounts` misses counts its chats and terminals.
+ */
+export function openSessions(listJson: string, psJson: string, tabCounts: ReadonlyMap<string, number> = new Map()): OpenSession[] {
+  const projects = new Map(worktreeRows(listJson).map((row) => [row.id, row.projectId]))
+  return psRows(psJson)
+    .filter((row) => row.worktreeId && !row.isArchived)
+    .sort((a, b) => (a.repo ?? '').localeCompare(b.repo ?? '') || place(b) - place(a))
+    .flatMap((row) => {
+      const workspace = row.displayName ?? ''
+      const project = row.repo || 'Other'
+      const states = new Map((row.agents ?? []).map((a) => [a.paneKey, a.state]))
+      const agents = agentSessions(row.agents ?? [], workspace)
+      const tabs = tabCounts.get(row.worktreeId as string) ?? agents.filter((agent) => agent.chat).length + (row.liveTerminalCount ?? 0)
+      return agents
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map((agent): OpenSession => ({
+          key: agent.key,
+          worktreeId: row.worktreeId as string,
+          title: agent.title,
+          agent: agent.agent,
+          state: agent.working ? 'working' : ['blocked', 'waiting'].includes(states.get(agent.key) ?? '') ? 'waiting' : 'idle',
+          subagents: agent.subagents ?? [],
+          workspace,
+          branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,
+          projectId: projects.get(row.worktreeId) ?? project,
+          project,
+          issue: row.linkedIssue ?? null,
+          bot: Boolean(row.bot),
+          otherTabs: agent.chat && tabs > 1
+        }))
+    })
+}
+
 type TerminalRow = { handle?: string; tabId?: string; leafId?: string; orphaned?: boolean; connected?: boolean }
 
 /**
@@ -111,13 +176,11 @@ export function terminalHandleFor(listJson: string, paneKey: string): string | n
   return row?.handle ?? null
 }
 
-// Agent icons shipped in assets/agents/, by Orca's agent type, each in its own colours for an agent at work and in the
-// detail icons' neutral, for both themes, for one that is not.
+// Agent icons shipped in assets/agents/, by Orca's agent type.
 const AGENT_ICONS = new Set(['claude', 'codex'])
 
-/** The agent's icon file, in colour while it works and neutral for the theme otherwise, or null for an agent without one. */
-export const agentIcon = (agent: string | null, colorScheme: string, working: boolean): string | null =>
-  agent && AGENT_ICONS.has(agent) ? `assets/agents/${agent}${working ? '' : `-${colorScheme}`}.png` : null
+/** The agent's icon file, or null for an agent without one. */
+export const agentIcon = (agent: string | null): string | null => (agent && AGENT_ICONS.has(agent) ? `assets/agents/${agent}.png` : null)
 
 // The issues come from the repo alone. Project boards are optional and load separately: BOARDS_QUERY
 // needs the `read:project` scope and boards to exist, and the issues never wait on it.
