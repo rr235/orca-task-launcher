@@ -25,8 +25,9 @@ function botImage(state: State, worktreeId: string): string {
   return picture ? `<img class="bot-img" alt="" src="${esc(picture.src)}">` : icon('bot', 16, 'bot-img')
 }
 
-const allSubagents = (agents: AgentSession[], depth = 0): { agent: AgentSession; depth: number }[] =>
-  agents.flatMap((agent) => [{ agent, depth }, ...allSubagents(agent.subagents ?? [], depth + 1)])
+/** The agents and every subagent under them, each with how deep it is. */
+export const allAgents = (agents: AgentSession[], depth = 0): { agent: AgentSession; depth: number }[] =>
+  agents.flatMap((agent) => [{ agent, depth }, ...allAgents(agent.subagents ?? [], depth + 1)])
 
 /** The dot after a session's title: green at work, amber when it needs the person, none while idle. */
 const stateDot = (state: OpenSession['state']): string =>
@@ -76,7 +77,7 @@ function sessionRow(state: State, s: OpenSession): string {
       ${s.bot ? botImage(state, s.worktreeId) : sessionImage(s)}
       <span class="open-copy"><span class="open-title">${esc(s.title)}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${stateDot(s.state)}</span>${place && `<span class="path">${place}</span>`}</span>
     </button>${s.bot ? star(state, s.worktreeId, s.workspace) : star(state, s.key, s.title)}</div>
-    ${allSubagents(s.subagents)
+    ${allAgents(s.subagents)
       .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 13)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span><span class="signal live" role="img" aria-label="Working"></span></button>`)
       .join('')}
   </article>`

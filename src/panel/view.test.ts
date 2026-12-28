@@ -186,9 +186,8 @@ test('View offers the board fields, and marks one no issue has', async () => {
   assert.match(html, /By label/)
 })
 
-test('a label keeps its colour', () => {
+test('a label with a known prefix or name has its own colour', () => {
   assert.deepEqual([labelTone('app:web'), labelTone('pkg:core'), labelTone('bug')], ['blue', 'violet', 'berry'])
-  assert.equal(labelTone('performance'), labelTone('performance'))
 })
 
 test('the issues are those of the project in their dropdown, and the commands those of every project', async () => {

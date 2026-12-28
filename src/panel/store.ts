@@ -371,6 +371,12 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     changed()
   }
 
+  /** Loads again after an error. */
+  function retry(): Promise<void> {
+    state.error = null
+    return load()
+  }
+
   /** Fills in the project's board fields. A slow or failed board query leaves the list as it is. */
   async function loadBoard(project: ProjectRef): Promise<void> {
     const seq = ++boardSeq
@@ -539,11 +545,35 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
+  function clearSearchAndFilters(): void {
+    state.search = ''
+    setFilters(noFilters())
+  }
+
   /** Picks a filter value, or drops it when picked. */
   function toggleFilter(key: FilterKey, value: string): void {
     const filters = filtersOf(state)
     const picked = filters[key]
     setFilters({ ...filters, [key]: picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value] })
+  }
+
+  /** Lists every value of a filter that has many. */
+  function showAllOptions(key: FilterKey): void {
+    state.allOptions.add(key)
+    changed()
+  }
+
+  /** Shows a field on the issues, or hides it. */
+  function toggleField(field: string): void {
+    const { fields } = saved
+    state.toneOf = null
+    update({ fields: fields.includes(field) ? fields.filter((f) => f !== field) : [...fields, field] })
+  }
+
+  /** Gives a field its colour, and closes its colours. */
+  function setTone(field: string, tone: FieldTone): void {
+    state.toneOf = null
+    update({ tones: { ...saved.tones, [field]: tone } })
   }
 
   /** Changes what is kept between openings, and redraws. */
@@ -620,5 +650,5 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
-  return { state, workflows, run, load, check, start, openSession, pickProject, editTemplate, toggleFilter, setFilters, toggleTheme, toggleFavourite, toggleOpen, update, set }
+  return { state, workflows, run, load, retry, check, start, openSession, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
 }

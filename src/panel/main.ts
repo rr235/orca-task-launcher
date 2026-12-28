@@ -408,38 +408,26 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     store.setFilters(noFilters())
     focus(state.popover ? pop.querySelector('button') : searchField())
   },
-  'all-options': (v) => {
-    state.allOptions.add(v as FilterKey)
-    draw()
-  },
+  'all-options': (v) => store.showAllOptions(v as FilterKey),
   clear: () => {
-    state.search = ''
-    store.setFilters(noFilters())
+    store.clearSearchAndFilters()
     focus(searchField())
   },
   erase: eraseSearch,
-  field: (v) => {
-    const { fields } = state.saved
-    state.toneOf = null
-    store.update({ fields: fields.includes(v) ? fields.filter((f) => f !== v) : [...fields, v] })
-  },
+  field: store.toggleField,
   'edit-tone': (v) => {
     store.set({ toneOf: state.toneOf === v ? null : v })
     pop.querySelector('.palette')?.scrollIntoView({ block: 'nearest' })
   },
   tone: (v) => {
     const field = state.toneOf as string
-    state.toneOf = null
-    store.update({ tones: { ...state.saved.tones, [field]: v as FieldTone } })
+    store.setTone(field, v as FieldTone)
     focus(find(`[data-action="edit-tone"][data-value="${CSS.escape(field)}"]`))
   },
   collapse: toggleGroup,
   details: (v) => toggleDetails(Number(v)),
   more: () => store.set({ limit: state.limit + ISSUES_PER_PAGE }),
-  retry: () => {
-    state.error = null
-    void store.load()
-  },
+  retry: () => void store.retry(),
   start: (v) => {
     const issue = issueOf(v)
     if (issue) {
@@ -470,11 +458,7 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
   bug: () => openUrl(bugReportUrl(state.version)),
 
   'wf-open': (v) => {
-    const { open } = state.workflows
-    if (!open.delete(v)) {
-      open.add(v)
-    }
-    draw()
+    workflows.toggleOpen(v)
     follow(`[data-key="workflow-${CSS.escape(v)}"]`)
   },
   'wf-start': (v) => void workflows.start(v),

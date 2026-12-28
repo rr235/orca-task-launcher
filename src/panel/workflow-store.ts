@@ -161,6 +161,14 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
     await keepProject(orca.plugin.request('workflow.start', { id }, { timeoutMs: 60000 })).catch(() => commit({ error: 'Could not show the terminal.' }))
   }
 
+  /** Shows a workflow's steps, or hides them. */
+  function toggleOpen(id: string): void {
+    if (!state.open.delete(id)) {
+      state.open.add(id)
+    }
+    changed()
+  }
+
   /** Opens the form for a workflow, or for a new one in `projectId`. */
   function edit(id: string | null, projectId = ''): void {
     const w = state.list?.find((item) => item.id === id)
@@ -269,5 +277,5 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
     }
   }
 
-  return { state, run, load: reload, start, stop, show, edit, editDraft, setColor, close, save, remove, move, set: commit }
+  return { state, run, load: reload, start, stop, show, toggleOpen, edit, editDraft, setColor, close, save, remove, move, set: commit }
 }

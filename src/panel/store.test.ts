@@ -244,6 +244,22 @@ test('board fields still land while another refresh of the project is under way'
   panel.stop()
 })
 
+test('fields, their colours, and the search with the filters change as one step each', async () => {
+  const { store, stop } = openStore()
+  await settle()
+  stop()
+  store.set({ toneOf: 'Size' })
+  store.setTone('Size', 'green')
+  assert.deepEqual([store.state.toneOf, store.state.saved.tones], [null, { Size: 'green' }])
+  store.set({ toneOf: 'Size' })
+  store.toggleField('Size')
+  assert.deepEqual([store.state.toneOf, store.state.saved.fields.includes('Size')], [null, false])
+  store.set({ search: 'guide' })
+  store.toggleFilter('type', '=Task')
+  store.clearSearchAndFilters()
+  assert.deepEqual([store.state.search, filtersOf(store.state).type], ['', []])
+})
+
 test('the bug report carries the version when it is known', () => {
   assert.match(bugReportUrl('1.2.3-beta+4'), /bug_report\.yml&version=1\.2\.3-beta%2B4$/)
   assert.match(bugReportUrl(null), /bug_report\.yml$/)

@@ -29,7 +29,7 @@ import { filtersOf, formShown, issueProjects, LABELS_FIELD, AGENT_FIELD, picking
 import { TONES, type Tone } from '../tones'
 import { projectLogo, projectOption } from './project-view'
 import { sectionView } from './section-view'
-import { agentImage, favouritesSection, sessionsSection } from './session-view'
+import { agentImage, allAgents, favouritesSection, sessionsSection } from './session-view'
 import { colorPicker, workflowBody } from './workflow-view'
 
 // A filter's values drawn before "Show all": a repo can have hundreds of labels.
@@ -108,8 +108,6 @@ function chip(state: State, field: string, value: string, name: string): string 
   return `<span class="chip tone-${tone === 'auto' ? labelTone(value) : tone}" title="${esc(`${name} ${value}`)}">${field === 'Size' ? icon('chart', 12) : ''}${esc(value)}</span>`
 }
 
-const allAgents = (agents: AgentSession[], depth = 0): { agent: AgentSession; depth: number }[] =>
-  agents.flatMap((agent) => [{ agent, depth }, ...allAgents(agent.subagents ?? [], depth + 1)])
 /** The agent a session's row shows: the one at work, else the first. */
 const leadAgent = (session: Session): AgentSession | undefined => {
   const agents = allAgents(session.agents ?? []).map(({ agent }) => agent)
