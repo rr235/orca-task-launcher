@@ -2,7 +2,7 @@
 import type { WorkflowStatus } from '../protocol'
 import { layoutOf } from '../workflows/shared'
 import { TONES, type Tone } from '../tones'
-import { act, empty, esc, expanded, notice, on, option, pressed, tip } from './html'
+import { act, empty, esc, expanded, notice, on, option, pressed, textareaText, tip } from './html'
 import { icon } from './icons'
 import type { Draft, WorkflowState } from './workflow-store'
 
@@ -79,7 +79,7 @@ function form(state: WorkflowState, draft: Draft): string {
   const projects = state.projects.filter((p) => p.path || p.id === draft.projectId)
   const known = projects.some((p) => p.id === draft.projectId)
   const step = (value: string, i: number) => `<div class="wf-step" data-key="step-${i}"><span class="step-index">${i + 1}</span>
-    <textarea data-field="steps" data-step="${i}" aria-label="Step ${i + 1}" rows="${value.includes('\n') ? 2 : 1}" spellcheck="false" placeholder="${i ? 'Next step' : 'bun run dev'}">${esc(value)}</textarea>
+    <textarea data-field="steps" data-step="${i}" aria-label="Step ${i + 1}" rows="${value.includes('\n') ? 2 : 1}" spellcheck="false" placeholder="${i ? 'Next step' : 'bun run dev'}">${textareaText(value)}</textarea>
     ${draft.steps.length > 1 ? `<button class="wf-icon" ${act('wf-remove-step', i)} ${tip(`Remove step ${i + 1}`)}>${icon('close', 15)}</button>` : ''}</div>`
   const split = (value: string, name: string, glyph: 'cols' | 'rows') =>
     `<button ${act('wf-layout', value)} ${pressed(draft.layout === value && !draft.newTab)}${draft.newTab ? ' disabled' : ''} aria-label="${name} split pane">${icon(glyph, 16)}${name} split</button>`

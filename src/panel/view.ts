@@ -2,7 +2,7 @@
 // tests read what it draws without a page; main.ts puts it on the page and handles the presses.
 import { agentLabel } from '../issues'
 import type { AgentSession, Issue, ProjectRef, Session } from '../protocol'
-import { act, amount, empty, esc, expanded, notice, on, option, plural, pressed, searchBox, tip } from './html'
+import { act, amount, empty, esc, expanded, notice, on, option, plural, pressed, searchBox, textareaText, tip } from './html'
 import { icon, type IconName } from './icons'
 import {
   activeFilters,
@@ -364,7 +364,7 @@ function viewSettings(state: State): string {
 
 const VARIABLES = ['issue_url', 'issue_number', 'repo']
 function promptEditor(state: State, project: ProjectRef): string {
-  return `<textarea rows="5" data-input="prompt" aria-label="${esc(project.name)} prompt template" spellcheck="false" placeholder="Complete {{issue_url}}">${esc(templateOf(state.templates, project))}</textarea>
+  return `<textarea rows="5" data-input="prompt" aria-label="${esc(project.name)} prompt template" spellcheck="false" placeholder="Complete {{issue_url}}">${textareaText(templateOf(state.templates, project))}</textarea>
     <div class="variables">${VARIABLES.map((v) => `<button ${act('insert', v)} title="Insert this variable">{{${v}}}</button>`).join('')}</div>
     <div class="end"><span>Sent when an issue of this project starts.</span><button class="primary" ${act('close')}>Done</button></div>`
 }
