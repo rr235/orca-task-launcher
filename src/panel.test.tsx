@@ -46,7 +46,7 @@ const SESSION: Session = {
 }
 const STARTED: IssueList = { ...READY, sessions: { 159: SESSION } }
 /** The answer to `project.active`. */
-const at = (project: ProjectRef | null, sessions: Record<number, Session> = {}) => ({ project, sessions })
+const at = (project: ProjectRef | null, sessions: Record<number, Session> = {}) => ({ project, sessions, open: [], bots: [] })
 const SAVED_READY = { status: '=Ready', assignee: '*any', label: '*any', author: '*any', milestone: '*any', type: '*any' }
 const CAPABILITIES = ['storage:own', 'workspace:read']
 const VERSION = '1.2.3-beta+4'

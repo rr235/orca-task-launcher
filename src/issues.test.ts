@@ -19,6 +19,8 @@ import {
   shareInFlight,
   parseBoards,
   parseRepoIssues,
+  botsOf,
+  openSessions,
   sessionsFor,
   terminalHandleFor,
   worktreeName
@@ -420,4 +422,37 @@ test('an agent at work has its icon in colour, and every icon ships with the plu
       }
     }
   }
+})
+
+test('every open session shows, with an issue or without, and holds its place as agents change state', () => {
+  const agent = (paneKey: string, state: string, more = {}) => ({ paneKey, state, agentType: 'claude', conversationName: `Task ${paneKey}`, ...more })
+  const rows = (state: string) => [
+    { worktreeId: 'r1::/web', repo: 'Web', displayName: 'main', branch: 'refs/heads/main', sortOrder: 1, agents: [agent('t2:b', state), agent('t1:a', 'blocked'), agent('t3:c', 'done', { hasLivePty: false })] },
+    { worktreeId: 'r1::/web-42', repo: 'Web', displayName: 'issue-42', branch: 'refs/heads/issue-42', linkedIssue: 42, sortOrder: 2, agents: [agent('t4:d', 'working'), agent('t5:e', 'working', { parentPaneKey: 't4:d' }), agent('t6:f', 'done', { parentPaneKey: 't4:d' })] },
+    { worktreeId: 'folder:1', repo: 'Notes', displayName: 'Vault', branch: null, sortOrder: 9, agents: [agent('t7:g', 'done')] },
+    { worktreeId: 'folder:2', repo: 'Bots', displayName: 'Helper', bot: 'bot-1', path: '/bots/helper', hostId: 'local', sortOrder: 1, agents: [agent('t8:h', 'working')] },
+    { worktreeId: 'folder:3', repo: 'Bots', displayName: 'Sweeper', bot: 'bot-2', path: '/bots/sweeper', hostId: 'server-1', sortOrder: 2, agents: [] },
+    { worktreeId: 'folder:4', repo: 'Bots', displayName: 'Old', bot: 'bot-3', isArchived: true, agents: [] },
+    { worktreeId: 'r2::/empty', repo: 'API', displayName: 'main', agents: [] }
+  ]
+  const open = (state: string) => openSessions(JSON.stringify({ result: { worktrees: rows(state) } }))
+  assert.deepEqual(
+    open('working').map((s) => [s.key, s.state, s.project, s.workspace, s.branch, s.issue, s.subagents.map((a) => a.key)]),
+    [
+      ['t8:h', 'working', 'Bots', 'Helper', null, null, []],
+      ['t7:g', 'idle', 'Notes', 'Vault', null, null, []],
+      ['t4:d', 'working', 'Web', 'issue-42', 'issue-42', 42, ['t5:e']],
+      ['t1:a', 'waiting', 'Web', 'main', 'main', null, []],
+      ['t2:b', 'working', 'Web', 'main', 'main', null, []]
+    ]
+  )
+  assert.deepEqual(open('done').map((s) => s.key), open('working').map((s) => s.key))
+  // Orca opens a terminal session's own tab, but only the workspace of a chat, which may show another tab.
+  const chat = (id: string) => ({ paneKey: `structured-agent-session-${id}:p`, agentType: 'claude' })
+  const otherTabs = (agents: object[], liveTerminalCount: number, tabs?: number) =>
+    openSessions(JSON.stringify({ result: { worktrees: [{ worktreeId: 'w', repo: 'Web', agents, liveTerminalCount }] } }), new Map(tabs ? [['w', tabs]] : [])).map((s) => s.otherTabs)
+  assert.deepEqual([otherTabs([chat('1')], 0), otherTabs([chat('1'), chat('2')], 0), otherTabs([chat('1')], 1), otherTabs([chat('1'), { paneKey: 't1:a' }], 1)], [[false], [true, true], [true], [true, false]])
+  assert.deepEqual([otherTabs([chat('1')], 0, 3), otherTabs([chat('1')], 1, 1)], [[true], [false]], 'files and browser pages are tabs too, and a terminal without a tab is none')
+  assert.deepEqual(open('done').filter((s) => s.bot).map((s) => s.key), ['t8:h'])
+  assert.deepEqual(botsOf(JSON.stringify({ result: { worktrees: rows('done') } })), [{ worktreeId: 'folder:3', name: 'Sweeper', folder: null }, { worktreeId: 'folder:2', name: 'Helper', folder: '/bots/helper' }])
 })

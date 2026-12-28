@@ -71,7 +71,7 @@ export default defineCheck({
     // Orca first delivers the current context to each new subscriber, which makes the first load.
     events: [{ event: 'workspace.changed', payload: { context: null } }],
     requests: {
-      'project.active': () => ({ project: PROJECT, sessions: DEMO.kind === 'ready' ? DEMO.sessions : {} }),
+      'project.active': () => ({ project: PROJECT, sessions: DEMO.kind === 'ready' ? DEMO.sessions : {}, open: [], bots: [] }),
       'projects.list': () => [{ id: 'github:acme/api', repo: 'acme/api', name: 'API' }, PROJECT],
       'issues.load': () => DEMO,
       'boardFields.load': () => BOARDS,

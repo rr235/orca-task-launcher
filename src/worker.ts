@@ -6,8 +6,10 @@ import process from 'node:process'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   activeProjectId,
+  botsOf,
   BOARDS_QUERY,
   loadErrorMessage,
+  openSessions,
   createArgs,
   fetchPages,
   fitBoards,
@@ -20,12 +22,14 @@ import {
   shareInFlight,
   type Pages
 } from './issues'
+import { pictureVersion, readPicture } from './bot-pictures'
 import { run } from './cli'
-import { focusTerminal } from './focus'
+import { FOLDER, focusTerminal } from './focus'
 import { readPluginVersion } from './manifest'
 import { readProjectPicture } from './project-icons'
 import { listProjects, storedIcon } from './projects'
 import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type ProjectRef } from './protocol'
+import { openTabCounts } from './open-tabs'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
 import { installedAgents, readDefaultAgent } from './settings'
 import { listWorkspaces, workflowProjects } from './workflows/commands'
@@ -161,12 +165,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     return null
   }
 
+  // Each bot's folder as last seen, so the panel asks for a picture by bot and never by path.
+  let botFolders = new Map<string, string | null>()
   // The panel checks this every few seconds, so it also carries the sessions: their names change as agents work.
   orca.panels.handle('project.active', async (input) => {
-    const { project, psJson, listJson } = await activeProject()
+    const [{ project, psJson, listJson }, tabCounts] = await Promise.all([activeProject(), openTabCounts()])
     const shown = input.projectId ?? project?.id
-    return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {} }
+    const found = botsOf(psJson)
+    botFolders = new Map(found.map((bot) => [bot.worktreeId, bot.folder]))
+    const bots = await Promise.all(found.map(async ({ folder, ...bot }) => ({ ...bot, picture: await pictureVersion(folder) })))
+    return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {}, open: openSessions(psJson, tabCounts), bots }
   })
+  orca.panels.handle('bot.picture', ({ worktreeId }) => readPicture(botFolders.get(worktreeId) ?? null))
   orca.panels.handle('projects.list', () => listProjects(log))
   orca.panels.handle('project.picture', async ({ projectId }) => readProjectPicture(await storedIcon(projectId, log)))
   orca.panels.handle('issues.load', loadIssues)
@@ -183,7 +193,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('session.focus', async ({ worktreeId, key }) => {
     // The worktree shows first and stays shown when its session's terminal cannot be focused, as for a chat.
-    await run('orca', ['worktree', 'activate', '--worktree', `id:${worktreeId}`, '--json'])
+    if (worktreeId.startsWith(FOLDER)) {
+      // The CLI cannot show a folder workspace; the host can.
+      await orca.host.call('workspace.open', { workspaceId: worktreeId })
+    } else {
+      await run('orca', ['worktree', 'activate', '--worktree', `id:${worktreeId}`, '--json'])
+    }
     await focusTerminal(orca.host, worktreeId, key).catch((error: Error) => log(`session.focus ${key}: ${error.message}`))
     return null
   })
