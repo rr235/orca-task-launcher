@@ -3,9 +3,9 @@
 // tests drive it without a page.
 import type { OrcaFrameApi } from 'orca/frame'
 import { NO_BOARDS } from '../issues'
-import { DEFAULT_TEMPLATES, TEMPLATES_KEY, type BoardFields, type Bot, type Issue, type IssueList, type OpenSession, type ProjectRef, type Templates } from '../protocol'
-import { readTemplates } from '../rewrite'
+import { TEMPLATES_KEY, type BoardFields, type Bot, type Issue, type IssueList, type OpenSession, type ProjectRef, type Templates } from '../protocol'
 import { noFilters, type FilterKey, type Filters, type GroupKey, type SortKey } from './list'
+import { sameRepo, templateStore } from './template-store'
 import { workflowStore, type WorkflowState } from './workflow-store'
 import type { Tone } from '../tones'
 
@@ -18,7 +18,6 @@ export function bugReportUrl(version: string | null): string {
   return version ? `${BUG_FORM}&version=${encodeURIComponent(version)}` : BUG_FORM
 }
 
-const SAVE_DELAY_MS = 600
 // Issues shown at first and added by each "Show more": the filters always run over every loaded issue.
 export const ISSUES_PER_PAGE = 100
 // Issues kept per project between openings: enough for the first screen while the full list loads.
@@ -81,8 +80,6 @@ export type Saved = {
 }
 const SAVED_KEY = 'view'
 const CACHE_KEY = 'issueLists'
-// A template edit not saved yet: Orca can close the page before its save goes out.
-const UNSAVED_KEY = 'unsavedTemplates'
 const defaults = (): Saved => ({
   theme: null,
   openSections: ['favourites', 'all', 'sessions'],
@@ -148,7 +145,6 @@ export function issueProjects({ saved, project }: State): ProjectRef[] {
 /** Whether a command's form is open, which takes the place of the sections. */
 export const formShown = (state: State): boolean => state.workflows.mode === 'edit'
 export const themeOf = (state: State): Theme => state.saved.theme ?? state.orcaTheme
-const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The project's own template, else the default every project starts from. */
 export function templateOf(templates: Templates, project: ProjectRef): string {
@@ -167,8 +163,21 @@ export type Store = ReturnType<typeof createStore>
 export function createStore({ orca, local, changed, thumbnail }: Deps) {
   const saved: Saved = { ...defaults(), ...(local.get(SAVED_KEY) as Partial<Saved> | null) }
   const cache = (local.get(CACHE_KEY) ?? {}) as Record<string, CachedList>
-  const unsaved = local.get(UNSAVED_KEY)
   const persist = () => local.set(SAVED_KEY, saved)
+  const workflows = workflowStore({ orca, local, keepProject, changed })
+  const saveFailed = (): void => {
+    state.error = 'Could not save the prompt template.'
+    changed()
+  }
+  const templates = templateStore({
+    orca,
+    local,
+    show: (next) => {
+      state.templates = next
+      changed()
+    },
+    failed: saveFailed
+  })
   const state: State = {
     saved,
     closingGroups: new Set(),
@@ -179,7 +188,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     board: NO_BOARDS,
     error: null,
     sessionError: null,
-    templates: unsaved ? readTemplates(unsaved) : DEFAULT_TEMPLATES,
+    templates: templates.initial,
     search: '',
     open: new Set(),
     limit: ISSUES_PER_PAGE,
@@ -189,15 +198,8 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     starting: {},
     startErrors: {},
     version: null,
-    workflows: undefined as unknown as WorkflowState
+    workflows: workflows.state
   }
-  const workflows = workflowStore({
-    orca,
-    local,
-    keepProject,
-    changed
-  })
-  state.workflows = workflows.state
 
   let disposed = false
   let loadSeq = 0
@@ -221,8 +223,20 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
+  /** Shows and keeps the project's list. An issue with a session has started, whatever its Start reported. */
+  function showList(project: ProjectRef, list: ReadyIssueList): void {
+    state.list = list
+    for (const number of Object.keys(list.sessions)) {
+      delete state.startErrors[startKey(project, { number: Number(number) })]
+    }
+    remember(project)
+  }
+
   /** Shows the project's cached list and board fields, unless its list is already shown. */
   function showProject(project: ProjectRef | null): void {
+    if (project?.id !== state.project?.id) {
+      state.error = null
+    }
     state.project = project
     const shown = state.list
     if (project && shown?.kind === 'ready' && shown.project.id === project.id && shown.project.repo === project.repo) {
@@ -240,7 +254,10 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   /** Notes the focused workspace's project; when the person moves to another, the panel follows it and drops a pick. */
   function followActive(active: ProjectRef | null): void {
     const id = active?.id ?? null
-    if (activeId !== undefined && id !== activeId) {
+    if (id === activeId) {
+      return
+    }
+    if (activeId !== undefined) {
       saved.pick = ownMoves && state.project ? { project: state.project } : null
     }
     activeId = id
@@ -256,8 +273,13 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     void request
       .catch(() => {})
       .then(() => orca.plugin.request('project.active', {}, { timeoutMs: 15000 }))
-      .then(({ project }) => followActive(project))
-      .catch(() => {})
+      .then(({ project }) => followActive(project), () => {
+        // Where the request went is not known: the next check finds out, and the shown project stays.
+        if (state.project) {
+          saved.pick = { project: state.project }
+          activeId = undefined
+        }
+      })
       .finally(() => --ownMoves)
     return request
   }
@@ -358,9 +380,12 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       if (next.kind === 'error') {
         state.error = next.message
       } else {
-        state.list = next
         state.error = null
-        remember(project)
+        if (next.kind === 'ready') {
+          showList(project, next)
+        } else {
+          state.list = next
+        }
       }
     } catch {
       if (seq !== loadSeq) {
@@ -369,6 +394,12 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       state.error = 'Could not load the issues.'
     }
     changed()
+  }
+
+  /** Loads again after an error. */
+  function retry(): Promise<void> {
+    state.error = null
+    return load()
   }
 
   /** Fills in the project's board fields. A slow or failed board query leaves the list as it is. */
@@ -406,8 +437,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       }
       // Agents rename their sessions as they work, which sends no workspace event.
       if (project && state.list?.kind === 'ready' && state.list.project.id === project.id && JSON.stringify(state.list.sessions) !== JSON.stringify(sessions)) {
-        state.list = { ...state.list, sessions }
-        remember(project)
+        showList(project, { ...state.list, sessions })
         changed()
       }
     } catch {
@@ -417,62 +447,10 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
-  let saveTimer: ReturnType<typeof setTimeout> | null = null
-  let saving: Promise<void> = Promise.resolve()
-  let pendingSaves = 0
-
-  async function loadTemplates(): Promise<void> {
-    const before = state.templates
-    const stored = await orca.storage.get(TEMPLATES_KEY)
-    // An edit made meanwhile wins over what was stored before it.
-    if (!pendingSaves && !saveTimer && state.templates === before) {
-      state.templates = readTemplates(stored)
-      changed()
-    }
-  }
-
-  /** Saves a template edit still waiting for its pause, and resolves once every save landed. */
-  async function flushTemplates(): Promise<void> {
-    if (saveTimer) {
-      clearTimeout(saveTimer)
-      saveTimer = null
-      const next = state.templates
-      ++pendingSaves
-      saving = saving
-        .catch(() => {})
-        .then(() => orca.storage.set(TEMPLATES_KEY, next))
-        .then(() => {
-          if (state.templates === next) {
-            local.set(UNSAVED_KEY, null)
-          }
-        })
-        .finally(() => --pendingSaves)
-    }
-    await saving
-  }
-
   function editTemplate(template: string): void {
-    const project = state.project
-    if (!project) {
-      return
+    if (state.project) {
+      templates.edit(state.project, template)
     }
-    const others = state.templates.projects.filter((p) => !sameRepo(p.repo, project.repo))
-    state.templates = { ...state.templates, projects: [...others, { repo: project.repo, name: project.name, template }] }
-    local.set(UNSAVED_KEY, state.templates)
-    saveSoon()
-    changed()
-  }
-
-  function saveSoon(): void {
-    if (saveTimer) {
-      clearTimeout(saveTimer)
-    }
-    saveTimer = setTimeout(() => {
-      void flushTemplates().catch(() => {
-        state.error = 'Could not save the prompt template.'
-        changed()
-      })
-    }, SAVE_DELAY_MS)
   }
 
   async function start(issue: Issue): Promise<void> {
@@ -486,7 +464,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     changed()
     let failed = false
     try {
-      await flushTemplates()
+      await templates.flush()
       await orca.plugin.request('issue.start', { projectId: project.id, repo: project.repo, issue }, { timeoutMs: 120000 })
     } catch {
       failed = true
@@ -524,7 +502,6 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     const project = issueProjects(state).find((p) => p.id === id)
     if (project && id !== state.project?.id) {
       saved.pick = activeId === undefined ? { project } : { project, activeId }
-      state.error = null
       void loadProject(++loadSeq, project)
     } else {
       update({})
@@ -539,11 +516,35 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
+  function clearSearchAndFilters(): void {
+    state.search = ''
+    setFilters(noFilters())
+  }
+
   /** Picks a filter value, or drops it when picked. */
   function toggleFilter(key: FilterKey, value: string): void {
     const filters = filtersOf(state)
     const picked = filters[key]
     setFilters({ ...filters, [key]: picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value] })
+  }
+
+  /** Lists every value of a filter that has many. */
+  function showAllOptions(key: FilterKey): void {
+    state.allOptions.add(key)
+    changed()
+  }
+
+  /** Shows a field on the issues, or hides it. */
+  function toggleField(field: string): void {
+    const { fields } = saved
+    state.toneOf = null
+    update({ fields: fields.includes(field) ? fields.filter((f) => f !== field) : [...fields, field] })
+  }
+
+  /** Gives a field its colour, and closes its colours. */
+  function setTone(field: string, tone: FieldTone): void {
+    state.toneOf = null
+    update({ tones: { ...saved.tones, [field]: tone } })
   }
 
   /** Changes what is kept between openings, and redraws. */
@@ -556,7 +557,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   /** Changes what lasts only while the panel is open, and redraws. */
   function set(change: Partial<Pick<State, 'search' | 'sessionError' | 'orcaTheme' | 'limit' | 'popover' | 'toneOf'>>): void {
     if (state.popover === 'prompt' && change.popover !== undefined && change.popover !== 'prompt') {
-      void flushTemplates().catch(() => {})
+      void templates.flush().catch(saveFailed)
     }
     Object.assign(state, change)
     if (change.search !== undefined) {
@@ -597,14 +598,11 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       orca.on('workspace.changed', () => void load()),
       orca.storage.onDidChange(({ key }) => {
         if (key === TEMPLATES_KEY) {
-          void loadTemplates()
+          void templates.load().catch(() => {})
         }
       })
     ]
-    if (unsaved) {
-      saveSoon()
-    }
-    void loadTemplates().catch(() => {})
+    void templates.load().catch(() => {})
     // Without an answer the link still opens the form, with the version left for the reporter.
     void orca.plugin.request('plugin.version', undefined, { timeoutMs: 15000 }).then((version) => (state.version = version), () => {})
     // Without an answer the dropdown keeps the projects from the last opening.
@@ -616,9 +614,9 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       clearInterval(timer)
       subscriptions.forEach((s) => s.dispose())
       stopWorkflows()
-      void flushTemplates().catch(() => {})
+      void templates.flush().catch(() => {})
     }
   }
 
-  return { state, workflows, run, load, check, start, openSession, pickProject, editTemplate, toggleFilter, setFilters, toggleTheme, toggleFavourite, toggleOpen, update, set }
+  return { state, workflows, run, load, retry, check, start, openSession, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
 }

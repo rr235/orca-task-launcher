@@ -25,6 +25,7 @@
   --blue: #215dc8; --green: #107051; --amber: #985508; --berry: #ae3862; --violet: #6d46b8; --gray: #545f70;
   --dot: #239964;
   --star: #b97009;
+  --claude-edge: drop-shadow(0 0 .2px #d97757);
   --lift: 0 1px 2px #191c3010;
   --menu-shadow: 0 18px 44px -6px #1f283d47, 0 3px 10px #161c2f1a;
   --menu-dim: #1f202a1c;
@@ -39,6 +40,7 @@
   --blue: #91b8ff; --green: #74dbb0; --amber: #f6be71; --berry: #ffa0c1; --violet: #c3a9ff; --gray: #b3bacc;
   --dot: #4ac58e;
   --star: #f3bb64;
+  --claude-edge: none;
   --lift: inset 0 1px #f4f6ff05;
   --menu-shadow: 0 20px 48px -4px #050609b8, 0 4px 12px #05060966;
   --menu-dim: #0a0a0d66;
@@ -80,7 +82,7 @@ body {
 #head, #body, #foot, #pop { --pad: 15px; --row: calc(var(--pad) - 7px); --step: 25px; }
 #head { flex: none; position: relative; z-index: 2; background: var(--paper); }
 #head:has(.notice) { padding-top: 14px; }
-#body { flex: 1; min-height: 0; scroll-padding-block: 41px 10px; }
+#body { flex: 1; min-height: 0; scroll-padding-block: 37px 10px; }
 #foot { flex: none; }
 .scroll, .contents { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .scroll:hover, .contents:hover { scrollbar-color: var(--stroke) transparent; }
@@ -103,6 +105,8 @@ button:hover { color: var(--ink); }
 option { background: var(--paper); }
 textarea { display: block; }
 .icon, .agent-img { flex: none; display: block; }
+/* Thin orange rays look thinner on a light background, so an edge in their colour makes up for it there. */
+.agent-img[src$='claude.png'] { filter: var(--claude-edge); }
 .icon { color: var(--tone, currentColor); }
 .sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); white-space: nowrap; overflow: hidden; }
 
@@ -125,14 +129,14 @@ textarea { display: block; }
 .square.applied { padding: 0 5px; background: var(--tint); color: var(--accent); }
 .ctrl.outlined { min-height: 25px; font-size: .75rem; color: var(--accent); background: var(--paper); box-shadow: inset 0 0 0 1px var(--stroke); }
 .ctrl.outlined:hover { background: var(--tint); }
-/* Sections. Each title bar stays at the top while its section scrolls under it. */
-.section > header { display: flex; align-items: center; position: sticky; top: 0; z-index: 3; height: 39px; padding: 0 var(--pad); background: var(--bar); border-top: 1px solid var(--line); }
-#foot .section > header { height: 43px; }
+/* Sections. Each title bar stays at the top while its section scrolls under it. Its padding evens out the line on top. */
+.section > header { display: flex; align-items: center; position: sticky; top: 0; z-index: 3; height: 35px; padding: 0 var(--pad) 1px; background: var(--bar); border-top: 1px solid var(--line); }
+#foot .section > header { height: 39px; }
 /* The room of the sign at the end. */
 .section > header:has(> h3) { padding-right: calc(var(--pad) + 28px); }
 .section h3 { min-width: 0; font: inherit; }
 /* As wide as its text, so a control can stand beside it, but a press anywhere on the bar reaches it. */
-.section-title { max-width: 100%; justify-content: flex-start; gap: 8px; font-size: .875rem; font-weight: 600; letter-spacing: -.013em; color: var(--ink); }
+.section-title { max-width: 100%; justify-content: flex-start; gap: 8px; font-size: .875rem; font-weight: 400; letter-spacing: -.013em; color: var(--ink); }
 .section-title::after { content: ''; position: absolute; inset: 0; }
 .section-title:focus-visible { outline: none; }
 .section-title:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -140,6 +144,8 @@ textarea { display: block; }
 .section-title:not(:disabled):active { filter: none; }
 .section-title[aria-expanded=false]:not(:hover) { color: var(--text); }
 .section-title > span:first-child { flex: none; }
+/* Small letters make a title look low, so it sits half a pixel higher. */
+:is(.section-title > span:first-child, .tab) { padding-bottom: 1px; }
 .sign { color: var(--muted); }
 .section-title > .sign { position: absolute; right: var(--pad); }
 :is(.section-title, .section-toggle):hover .sign { color: var(--ink); }
@@ -154,14 +160,11 @@ textarea { display: block; }
 
 /* Sessions and Bots */
 .tabs { display: flex; align-self: stretch; gap: 20px; }
-.tab { position: relative; border-radius: 0; font-size: .875rem; font-weight: 575; letter-spacing: -.012em; color: var(--faint); }
+.tab { border-radius: 0; font-size: .875rem; font-weight: 400; letter-spacing: -.012em; color: var(--faint); }
 .tab:hover { color: var(--text); }
 .tab[aria-selected=true] { color: var(--ink); }
-.tab[aria-selected=true]::after { content: ''; position: absolute; inset: auto 0 0; height: 2px; border-radius: 1px; background: var(--accent); }
-.tab:focus-visible { align-self: center; height: 26px; border-radius: 3px; outline-offset: 3px; }
-.tab:focus-visible::after, .section:not(:has(> .section-content:not([inert]))) .tab::after { display: none; }
+.tab:focus-visible { align-self: center; height: 18px; border-radius: 3px; outline-offset: 3px; }
 .section:not(:has(> .section-content:not([inert]))) .tab[aria-selected=true] { color: var(--text); }
-.section > header:has(.tabs) { height: 42px; }
 
 .amount { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 6px; letter-spacing: 0; font-size: .71rem; font-weight: 555; color: var(--muted); background: var(--well); }
 .applied .amount { color: var(--accent); background: var(--tint); }
@@ -170,6 +173,7 @@ textarea { display: block; }
 
 /* The project of the issues. Its wash on hover reaches over the margin, so the icon lines up with the titles. */
 .project-row { display: flex; align-items: center; gap: 4px; padding: 3px var(--pad) 5px; }
+.project-row:has(+ .controls) { padding-bottom: 10px; }
 .project { min-width: 0; min-height: 28px; margin-left: -6px; padding: 0 6px; justify-content: flex-start; gap: 7px; font-size: .8125rem; font-weight: 510; }
 .project:hover, .project[aria-expanded=true] { background: var(--well); color: var(--ink); }
 .project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -177,7 +181,7 @@ textarea { display: block; }
 .project-row > .square { margin: 0 -6px 0 auto; }
 
 /* Search and filters */
-.controls { display: flex; flex-direction: column; gap: 8px; padding: 5px 0 10px; }
+.controls { display: flex; flex-direction: column; gap: 8px; padding: 0 0 10px; }
 .searchbar { display: flex; align-items: center; gap: 4px; padding: 0 var(--pad); }
 .searchbox { height: 31px; border-radius: 7px; border: 1px solid var(--stroke); background: var(--low); }
 .searchbox { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 7px 0 9px; color: var(--faint); }
@@ -200,6 +204,7 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
 /* Issue list */
 .block { margin-bottom: 9px; }
 .block:last-child { margin-bottom: 0; }
+.block:has(+ .after) { margin-bottom: 13px; }
 /* A plain label over its issues, which start at the same line. */
 .group { width: calc(100% - 2 * var(--pad)); min-height: 27px; margin-inline: var(--pad); justify-content: flex-start; gap: 0; color: var(--muted); font-size: .75rem; font-weight: 550; }
 .group:hover, .group:hover .turn { color: var(--ink); }
@@ -258,7 +263,8 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
 .agent-task .signal { margin-top: 6px; }
 .path { display: flex; align-items: center; gap: 5px; font-size: .724rem; line-height: 1.5; color: var(--quiet); }
 .path span:last-child { min-width: 0; }
-.agent-controls { display: flex; gap: 8px; padding: 6px 1px 1px; }
+.path:has(+ .agent-controls) { margin-bottom: 6px; }
+.agent-controls { display: flex; gap: 8px; padding: 0 1px 1px; }
 
 .favourite, .open-line { display: flex; align-items: center; gap: 4px; }
 .favourite, .open-session { margin-inline: var(--row); padding-inline: 7px; border-radius: 6px; }
@@ -266,7 +272,7 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
 .favourite-main, .open-main { flex: 1; justify-content: flex-start; gap: 0; }
 .favourite-main { min-height: 31px; }
 /* The icons are centred on one line, whatever their size, and what follows them starts at one step. */
-:is(.favourite-main, .open-main) > :is(.agent-img, .icon, .tabs-img) { margin: 0 9px 0 1px; }
+:is(.favourite-main, .open-main) > :is(.agent-img, .icon, .tabs-img) { margin: 0 10px 0 2px; }
 .favourite-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .favourite .open-state { margin-left: 9px; }
 .star { margin-right: -6px; color: var(--faint); }
@@ -277,7 +283,7 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
 .open-line .star { margin-top: 1px; }
 .open-session { padding-block: 1px 2px; }
 .open-main { align-items: flex-start; padding: 6px 0 5px; line-height: 1.4; }
-.open-main > :is(.agent-img, .icon, .tabs-img) { margin-top: 1px; }
+.open-main > :is(.agent-img, .icon, .tabs-img) { margin-top: 2px; }
 .open-main > .icon { color: var(--muted); }
 /* Unpicked stars wait for the pointer or the keyboard; among the favourites, where all are picked, every star does. */
 @media (hover: hover) {
@@ -285,20 +291,24 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
   .favourite:not(:hover) .star:not(:focus-visible) { opacity: 0; }
 }
 /* An agent whose workspace has several tabs: its left half, joined to the outline of a tab in its colour. As wide as the whole icon. */
-.tabs-img { position: relative; flex: none; display: block; width: 15px; height: 15px; color: var(--muted); }
+.tabs-img { position: relative; flex: none; display: block; width: 13px; height: 13px; color: var(--muted); }
 .tabs-img.claude { color: #d97757; }
 .tabs-img.codex { color: #7088ff; }
-.tabs-img::after { content: ''; position: absolute; inset: .5px 0 .5px 7.5px; border: 1px solid; border-left: 0; border-radius: 0 2.5px 2.5px 0; }
+.tabs-img::after { content: ''; position: absolute; inset: .5px 0 .5px 6.5px; border: 1px solid; border-left: 0; border-radius: 0 2.5px 2.5px 0; }
 .tabs-img > * { clip-path: inset(0 50% 0 0); }
 /* A bot's picture, or the robot in as much room. */
-.bot-img { flex: none; display: block; width: 18px; height: 18px; border-radius: 4.5px; }
+.bot-img { flex: none; display: block; width: 16px; height: 16px; border-radius: 4px; }
 svg.bot-img { padding: 1px; color: var(--muted); }
-:is(.favourite-main, .open-main) > .bot-img { margin: 0 7.5px 0 -.5px; }
+:is(.favourite-main, .open-main) > .bot-img { margin: 0 8.5px 0 .5px; }
+.open-main > .bot-img { margin-top: 1px; }
 :is(.open-session, .favourite).closed img { opacity: .6; }
 .open-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.open-title { overflow-wrap: anywhere; }
+/* One line: the name shortens, its number and its dot stay. */
+.open-title { display: flex; align-items: baseline; min-width: 0; }
+:is(.open-name, .open-session > .agent-task > span:not(.open-state)) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.open-title .issue-id { flex: none; margin-left: 5px; }
 :is(.open-main, .favourite-main):hover { color: var(--ink); }
-.open-main .path { min-width: 0; }
+.open-main .path { min-width: 0; font-size: .6615rem; }
 .open-main .path span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .open-main .path .icon:not(:first-child) { margin-left: 6px; }
 /* The branch shortens before the project does. */
@@ -307,11 +317,11 @@ svg.bot-img { padding: 1px; color: var(--muted); }
 .open-state .signal { width: 8px; height: 8px; }
 .open-state.working .signal { background: var(--dot); }
 .open-state.waiting .signal { background: var(--amber); }
-.open-title .open-state { display: inline-block; margin-left: 9px; vertical-align: 1px; }
+.open-title .open-state { align-self: center; margin-left: 9px; }
 .open-session.closed .open-title, .favourite.closed .favourite-title { color: var(--muted); }
 .open-session > .agent-task { padding: 0 0 5px var(--step); }
 .open-session > .agent-task strong { font-weight: inherit; color: inherit; }
-.open-session > .agent-task .agent-img { margin-top: 2px; }
+.open-session > .agent-task .agent-img { margin-top: 3px; }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 24px; text-align: center; color: var(--muted); }
 .empty strong { font-size: .8125rem; font-weight: var(--weight); color: var(--text); }
@@ -319,7 +329,7 @@ svg.bot-img { padding: 1px; color: var(--muted); }
 .empty .ctrl { color: var(--accent); background: var(--tint); }
 .note { padding: 0 var(--pad) 12px; font-size: .75rem; color: var(--muted); }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 var(--pad) 14px; padding: 6px 6px 6px 12px; border-radius: 9px; font-size: .75rem; color: var(--berry); background: color-mix(in srgb, var(--berry) 9%, var(--paper)); }
-.after { display: flex; align-items: center; gap: 10px; padding: 4px var(--pad) 0; font-size: .75rem; color: var(--muted); }
+.after { display: flex; align-items: center; gap: 10px; padding: 0 var(--pad); font-size: .75rem; color: var(--muted); }
 /* As low as Orca's status bar under it, with icons of the same size. */
 .bottom-row { display: flex; gap: 6px; padding: 0 calc(var(--pad) - 6px); }
 .bottom-row .square { min-width: 24px; min-height: 24px; }
@@ -388,8 +398,10 @@ svg.bot-img { padding: 1px; color: var(--muted); }
 #foot .section-body { padding-bottom: 0; }
 #foot .workflows { max-height: 39dvh; }
 .workflows.editing { min-height: 100%; }
-.workflows .notice { margin-block: 6px; }
+.workflows .notice { margin-bottom: 6px; }
+.workflows:has(> .notice:first-child) { padding-top: 6px; }
 .wf-tools { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 5px var(--pad) 8px; }
+.wf-tools:has(+ .notice) { padding-bottom: 14px; }
 .wf-tools .primary { gap: 6px; padding: 0 13px 0 10px; }
 .wf-tools .square { margin: 0 -6px 0 auto; }
 .wf-list { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 0 var(--row) 24px; }

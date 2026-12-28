@@ -8,6 +8,18 @@ function sameKind(a: Node, b: Node): boolean {
   return a.nodeName === b.nodeName && (!(a instanceof Element) || a.classList[0] === (b as Element).classList[0])
 }
 
+/** Moves a child; where the browser can, it keeps its focus, scroll position and animations. */
+function move(parent: Element, child: Node, before: Node | null): void {
+  if ('moveBefore' in Element.prototype) {
+    parent.moveBefore(child, before)
+  } else {
+    parent.insertBefore(child, before)
+  }
+}
+
+// The page sizes these itself: a textarea dragged taller, and the popover where `place` hangs it.
+const STYLED_BY_PAGE = 'textarea, .pop'
+
 function syncAttributes(from: Element, to: Element): void {
   for (const { name, value } of [...to.attributes]) {
     if (from.getAttribute(name) !== value) {
@@ -15,8 +27,7 @@ function syncAttributes(from: Element, to: Element): void {
     }
   }
   for (const { name } of [...from.attributes]) {
-    // A style the page set itself, such as a textarea dragged taller, is not in the HTML.
-    if (!to.hasAttribute(name) && name !== 'style') {
+    if (!to.hasAttribute(name) && !(name === 'style' && from.matches(STYLED_BY_PAGE))) {
       from.removeAttribute(name)
     }
   }
@@ -38,7 +49,7 @@ function syncNode(from: Node, to: Node): void {
     }
     return
   }
-  syncChildren(from, to)
+  syncChildren(from, to as Element)
   if (from instanceof HTMLInputElement) {
     const next = to as HTMLInputElement
     from.checked = next.checked
@@ -50,12 +61,16 @@ function syncNode(from: Node, to: Node): void {
   }
 }
 
-function syncChildren(from: Node, to: Node): void {
+function syncChildren(from: Element, to: ParentNode): void {
   const keyed = new Map<string, ChildNode>()
-  for (const child of from.childNodes) {
+  const nextKeys = new Set([...to.childNodes].map(keyOf))
+  for (const child of [...from.childNodes]) {
     const key = keyOf(child)
-    if (key) {
+    if (key && nextKeys.has(key)) {
       keyed.set(key, child)
+    } else if (key) {
+      // Gone first, so nothing after it has to move past it.
+      child.remove()
     }
   }
   const kept = new Set<Node>()
@@ -71,7 +86,7 @@ function syncChildren(from: Node, to: Node): void {
       if (candidate === cursor) {
         cursor = cursor.nextSibling
       } else {
-        from.insertBefore(candidate, cursor)
+        move(from, candidate, cursor)
       }
       kept.add(candidate)
       syncNode(candidate, next)

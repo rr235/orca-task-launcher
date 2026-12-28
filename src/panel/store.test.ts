@@ -56,6 +56,11 @@ test('a failed project lookup hides the list, and an answered error keeps it', a
   panel.answers['issues.load'] = () => ({ kind: 'error', message: 'gh is not signed in.' })
   await panel.store.load()
   assert.deepEqual([numbers(panel), panel.store.state.error], [[3, 2, 1], 'gh is not signed in.'])
+  panel.answers['issues.load'] = () => new Promise(() => {})
+  panel.answers['project.active'] = () => ({ project: API, sessions: {}, open: [], bots: [] })
+  void panel.store.load()
+  await settle()
+  assert.deepEqual([panel.store.state.project, panel.store.state.error], [API, null], 'the error was about the other project')
   panel.answers['project.active'] = () => Promise.reject(new Error('orca is gone'))
   await panel.store.load()
   assert.deepEqual([panel.store.state.list, panel.store.state.project, panel.store.state.error], [null, null, 'Could not load the issues.'])
@@ -101,6 +106,9 @@ test('a Start that fails is reported only when no session shows for it', async (
   await settle()
   await panel.store.start(ISSUES[1]!)
   assert.match(panel.store.state.startErrors[startKey(WEB, ISSUES[1]!)] ?? '', /Check Orca worktrees/)
+  panel.answers['project.active'] = () => ({ project: WEB, sessions: { 2: SESSION }, open: [], bots: [] })
+  await panel.store.check()
+  assert.deepEqual(panel.store.state.startErrors, {}, 'its session showed later')
   panel.answers['issues.load'] = () => ready({ sessions: { 2: SESSION } })
   await panel.store.start(ISSUES[1]!)
   assert.deepEqual(panel.store.state.startErrors, {})
@@ -140,6 +148,7 @@ test('running a command or opening a session of another project keeps the select
     'project.active': () => ({ project: active, sessions: {}, open: [], bots: [] }),
     'issues.load': forProject,
     'workflow.start': () => ((active = API), null),
+    'workflow.show': () => ((active = API), null),
     'session.focus': () => ((active = null), null)
   })
   const { store } = panel
@@ -158,8 +167,19 @@ test('running a command or opening a session of another project keeps the select
   assert.deepEqual(await looks(), [3, 2, 1])
   active = WEB
   assert.deepEqual(await looks(), [3, 2, 1])
-  active = API
-  assert.deepEqual(await looks(), [70], 'moved by the person')
+  panel.answers['session.focus'] = () => {
+    active = API
+    panel.answers['project.active'] = () => {
+      panel.answers['project.active'] = () => ({ project: active, sessions: {}, open: [], bots: [] })
+      throw new Error('busy')
+    }
+    return null
+  }
+  await store.openSession('w', 'k')
+  await settle()
+  assert.deepEqual(await looks(), [3, 2, 1], 'also when the lookup after it fails')
+  active = null
+  assert.equal(await looks(), 'no-project', 'moved by the person')
   panel.stop()
 })
 
@@ -207,6 +227,45 @@ test('a template edit the page closed on is saved at the next opening', async ()
   assert.equal(kept.get('unsavedTemplates'), null)
 })
 
+test('an edit made before the templates could be read is saved over them, never over the defaults', async () => {
+  const all = { default: 'All {{repo}}', projects: [{ repo: API.repo, name: 'API', template: 'Api' }] }
+  const stored = new Map<string, unknown>([['templates', all]])
+  const get = stored.get.bind(stored)
+  let reads = 0
+  stored.get = (key) => {
+    if (++reads === 1) {
+      throw new Error('storage is busy')
+    }
+    return get(key)
+  }
+  const panel = openStore({}, undefined, stored)
+  await settle()
+  panel.store.editTemplate('Web')
+  panel.stop()
+  await settle()
+  assert.deepEqual(get('templates'), { ...all, projects: [...all.projects, { repo: WEB.repo, name: 'Web', template: 'Web' }] })
+})
+
+test('Start saves again an edit whose save failed', async () => {
+  const stored = new Map<string, unknown>()
+  const set = stored.set.bind(stored)
+  const panel = openStore({}, undefined, stored)
+  await settle()
+  stored.set = () => {
+    throw new Error('storage is busy')
+  }
+  panel.store.set({ popover: 'prompt' })
+  panel.store.editTemplate('Web')
+  panel.store.set({ popover: null })
+  await settle()
+  assert.equal(panel.store.state.error, 'Could not save the prompt template.')
+  stored.set = set
+  await panel.store.start(ISSUES[1]!)
+  assert.equal((stored.get('templates') as { projects: { template: string }[] }).projects[0]?.template, 'Web')
+  assert.equal(count(panel, 'issue.start'), 1)
+  panel.stop()
+})
+
 test('Start on a picked project starts it there', async () => {
   const panel = openStore({ 'issues.load': forProject })
   await settle()
@@ -242,6 +301,22 @@ test('board fields still land while another refresh of the project is under way'
   await settle()
   assert.deepEqual(panel.store.state.board, BOARD)
   panel.stop()
+})
+
+test('fields, their colours, and the search with the filters change as one step each', async () => {
+  const { store, stop } = openStore()
+  await settle()
+  stop()
+  store.set({ toneOf: 'Size' })
+  store.setTone('Size', 'green')
+  assert.deepEqual([store.state.toneOf, store.state.saved.tones], [null, { Size: 'green' }])
+  store.set({ toneOf: 'Size' })
+  store.toggleField('Size')
+  assert.deepEqual([store.state.toneOf, store.state.saved.fields.includes('Size')], [null, false])
+  store.set({ search: 'guide' })
+  store.toggleFilter('type', '=Task')
+  store.clearSearchAndFilters()
+  assert.deepEqual([store.state.search, filtersOf(store.state).type], ['', []])
 })
 
 test('the bug report carries the version when it is known', () => {
