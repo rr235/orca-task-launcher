@@ -15,7 +15,7 @@ const SETTINGS_QUERY = "SELECT payload FROM profile_state_documents WHERE domain
 type Env = Record<string, string | undefined>
 type SqliteModule = {
   DatabaseSync: new (path: string, options: { readOnly: boolean }) => {
-    prepare(sql: string): { get(): unknown }
+    prepare(sql: string): { all(): unknown[] }
     close(): void
   }
 }
@@ -95,19 +95,32 @@ async function readText(file: string): Promise<string | null> {
   }
 }
 
-/** `defaultTuiAgent` from the profile's settings database, or undefined when it cannot be read. */
-async function fromProfileState(file: string): Promise<{ value: unknown } | undefined> {
+/** The rows `sql` finds in Orca's database `file`, which is opened read-only. */
+export async function queryState(file: string, sql: string): Promise<unknown[]> {
   const { DatabaseSync } = (await import('node:sqlite' as string)) as SqliteModule
   const db = new DatabaseSync(file, { readOnly: true })
   try {
-    const row = db.prepare(SETTINGS_QUERY).get() as { payload?: unknown } | undefined
-    if (typeof row?.payload !== 'string') {
-      return undefined
-    }
-    return { value: (JSON.parse(row.payload) as { defaultTuiAgent?: unknown }).defaultTuiAgent }
+    return db.prepare(sql).all()
   } finally {
     db.close()
   }
+}
+
+/** The folder of Orca's active profile. */
+export async function profileDir(platform: string, env: Env, home: string): Promise<string> {
+  const path = pathsFor(platform)
+  const dataDir = orcaDataDir(platform, env, home, fileURLToPath(import.meta.url))
+  const index = path.join(dataDir, 'orca-profile-index.json')
+  return path.join(dataDir, 'profiles', activeProfileId(await readText(index), await readText(`${index}.bak`)))
+}
+
+/** `defaultTuiAgent` from the profile's settings database, or undefined when it cannot be read. */
+async function fromProfileState(file: string): Promise<{ value: unknown } | undefined> {
+  const [row] = (await queryState(file, SETTINGS_QUERY)) as { payload?: unknown }[]
+  if (typeof row?.payload !== 'string') {
+    return undefined
+  }
+  return { value: (JSON.parse(row.payload) as { defaultTuiAgent?: unknown }).defaultTuiAgent }
 }
 
 /** The agent Start launches, following Orca's default agent setting on every platform. */
@@ -119,18 +132,16 @@ export async function readDefaultAgent(
   home: string = homedir()
 ): Promise<string | null> {
   const path = pathsFor(platform)
-  const dataDir = orcaDataDir(platform, env, home, fileURLToPath(import.meta.url))
-  const index = path.join(dataDir, 'orca-profile-index.json')
-  const profileDir = path.join(dataDir, 'profiles', activeProfileId(await readText(index), await readText(`${index}.bak`)))
+  const profile = await profileDir(platform, env, home)
   try {
-    const setting = await fromProfileState(path.join(profileDir, 'profile-state.db'))
+    const setting = await fromProfileState(path.join(profile, 'profile-state.db'))
     if (setting) {
       return agentSetting(setting.value, installed)
     }
   } catch (error) {
     log(`could not read Orca settings: ${(error as Error).message}`)
   }
-  const legacy = await readText(path.join(profileDir, 'orca-data.json'))
+  const legacy = await readText(path.join(profile, 'orca-data.json'))
   if (legacy === null) {
     log('could not read Orca settings, so Start treats the default agent as unset')
     return agentSetting(undefined, installed)
