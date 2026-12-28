@@ -35,8 +35,10 @@ type PsRow = {
   branch?: string | null
   linkedIssue?: number | null
   isArchived?: boolean
-  /** The Orca bot whose own workspace this is. */
+  /** The Orca bot this workspace is under: its own, or one it made or was handed. */
   bot?: string | null
+  /** Whether this is the bot's own workspace. */
+  botHome?: boolean
   path?: string
   /** The computer the workspace is on, `local` for Orca's own. */
   hostId?: string
@@ -75,24 +77,29 @@ function titleOf(agent: AgentRow, worktree: string): string {
 }
 
 /**
- * The worktree's top-level agent sessions whose terminal or chat is still open, each with the sessions it
- * started that are still working, such as a review it delegated. A finished subagent drops off.
+ * The worktree's agent sessions whose terminal or chat is still open, each with the sessions it started that
+ * still work or wait for the person, such as a review it delegated. A finished subagent leaves its place to
+ * those under it, and a session whose parent is closed or in another workspace stands on its own.
  */
 function agentSessions(agents: AgentRow[], worktree: string): AgentSession[] {
   const open = agents.filter((a): a is AgentRow & { paneKey: string } => Boolean(a.paneKey) && a.hasLivePty !== false)
+  const keys = new Set(open.map((a) => a.paneKey))
+  const parentOf = (a: AgentRow): string | null => (a.parentPaneKey && keys.has(a.parentPaneKey) ? a.parentPaneKey : null)
   const sessionsUnder = (parent: string | null): AgentSession[] =>
     open
-      .filter((a) => (a.parentPaneKey ?? null) === parent && (parent === null || a.state === 'working'))
-      .map((a) => ({
-        key: a.paneKey,
-        title: titleOf(a, worktree),
-        agent: a.agentType ?? null,
-        chat: a.paneKey.startsWith(CHAT_PANE),
-        working: a.state === 'working',
-        subagents: sessionsUnder(a.paneKey)
-      }))
+      .filter((a) => parentOf(a) === parent)
+      .flatMap((a) => {
+        const working = a.state === 'working'
+        const waiting = a.state === 'blocked' || a.state === 'waiting'
+        const subagents = sessionsUnder(a.paneKey)
+        return parent === null || working || waiting
+          ? [{ key: a.paneKey, title: titleOf(a, worktree), agent: a.agentType ?? null, chat: a.paneKey.startsWith(CHAT_PANE), working, ...(waiting ? { waiting } : {}), subagents }]
+          : subagents
+      })
   return sessionsUnder(null)
 }
+
+export const stateOf = (agent: AgentSession): OpenSession['state'] => (agent.working ? 'working' : agent.waiting ? 'waiting' : 'idle')
 
 /** The live worktree linked to each issue of the project, its branch and the agent sessions in it. */
 export function sessionsFor(projectId: string, listJson: string, psJson: string): Record<number, Session> {
@@ -122,9 +129,9 @@ const place = (row: PsRow): number => row.manualOrder ?? row.sortOrder ?? 0
 /** Orca's bots as its sidebar orders them, with an open session or without, and their folders on this computer. */
 export const botsOf = (psJson: string): (Omit<Bot, 'picture'> & { folder: string | null })[] =>
   psRows(psJson)
-    .filter((row) => row.bot && row.worktreeId && !row.isArchived)
+    .filter((row) => row.botHome && row.worktreeId && !row.isArchived)
     .sort((a, b) => place(b) - place(a))
-    .map((row) => ({ worktreeId: row.worktreeId as string, name: row.displayName || (row.bot as string), folder: (row.path && (row.hostId ?? 'local') === 'local' && row.path) || null }))
+    .map((row) => ({ worktreeId: row.worktreeId as string, name: row.displayName || row.bot || 'Bot', folder: (row.path && (row.hostId ?? 'local') === 'local' && row.path) || null }))
 
 /**
  * Every agent session open in Orca, by project name and then as Orca's sidebar orders their workspaces, so
@@ -137,7 +144,6 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
     .flatMap((row) => {
       const workspace = row.displayName ?? ''
       const project = row.repo || 'Other'
-      const states = new Map((row.agents ?? []).map((a) => [a.paneKey, a.state]))
       const agents = agentSessions(row.agents ?? [], workspace)
       const tabs = tabCounts.get(row.worktreeId as string) ?? agents.filter((agent) => agent.chat).length + (row.liveTerminalCount ?? 0)
       return agents
@@ -147,13 +153,13 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
           worktreeId: row.worktreeId as string,
           title: agent.title,
           agent: agent.agent,
-          state: agent.working ? 'working' : ['blocked', 'waiting'].includes(states.get(agent.key) ?? '') ? 'waiting' : 'idle',
+          state: stateOf(agent),
           subagents: agent.subagents ?? [],
           workspace,
           branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,
           project,
           issue: row.linkedIssue ?? null,
-          bot: Boolean(row.bot),
+          bot: Boolean(row.botHome),
           otherTabs: agent.chat && tabs > 1
         }))
     })

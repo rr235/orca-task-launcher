@@ -1,6 +1,6 @@
 // The favourites, and the section with the Sessions and Bots tabs, as HTML. Sessions lists every agent session open
 // in Orca, by project, whether an issue started it or not; Bots lists Orca's bots with theirs.
-import { agentIcon, agentLabel } from '../issues'
+import { agentIcon, agentLabel, stateOf } from '../issues'
 import type { AgentSession, Bot, OpenSession } from '../protocol'
 import { act, empty, esc, on, pressed, tip } from './html'
 import { icon } from './icons'
@@ -78,7 +78,7 @@ function sessionRow(state: State, s: OpenSession): string {
       <span class="open-copy"><span class="open-title">${esc(s.title)}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${stateDot(s.state)}</span>${place && `<span class="path">${place}</span>`}</span>
     </button>${s.bot ? star(state, s.worktreeId, s.workspace) : star(state, s.key, s.title)}</div>
     ${allAgents(s.subagents)
-      .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 13)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span><span class="signal live" role="img" aria-label="Working"></span></button>`)
+      .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 13)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span>${stateOf(agent) === 'waiting' ? stateDot('waiting') : '<span class="signal live" role="img" aria-label="Working"></span>'}</button>`)
       .join('')}
   </article>`
 }

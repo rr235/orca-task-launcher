@@ -37,7 +37,8 @@ export type BoardFields = {
 }
 /**
  * An agent session: `key` is its Orca pane, `title` its name as Orca shows it, `chat` whether it runs in a chat tab,
- * `working` whether the agent is mid-turn, and `subagents` the sessions it started that are still working.
+ * `working` whether the agent is mid-turn, `waiting` whether it needs the person, such as for a permission, and
+ * `subagents` the sessions it started that still do either.
  */
 export type AgentSession = {
   key: string
@@ -45,6 +46,7 @@ export type AgentSession = {
   agent: string | null
   chat: boolean
   working: boolean
+  waiting?: boolean
   /** Missing in lists cached before subagents were tracked. */
   subagents?: AgentSession[]
 }
@@ -66,9 +68,8 @@ export type OpenSession = {
   worktreeId: string
   title: string
   agent: string | null
-  /** `waiting` when the agent needs the person, such as for a permission. */
   state: 'working' | 'waiting' | 'idle'
-  /** The sessions it started that are still working. */
+  /** The sessions it started that still work or wait for the person. */
   subagents: AgentSession[]
   workspace: string
   branch: string | null
