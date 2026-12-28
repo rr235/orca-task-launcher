@@ -1,4 +1,4 @@
-// Serves the Task Launcher panel and rewrites the agent's draft when an issue is started from Projects.
+// Serves the Task Launcher panel, runs its workflows and rewrites the agent's draft when an issue is started from Projects.
 // Orca transpiles this file when it loads: no build step. Plugins have no host method for projects,
 // issues or worktree creation, so the worker asks the `orca` and `gh` CLIs, which run as the same
 // user. A hook failure passes, leaving Orca's default draft.
@@ -6,8 +6,10 @@ import process from 'node:process'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   activeProjectId,
+  botsOf,
   BOARDS_QUERY,
   loadErrorMessage,
+  openSessions,
   createArgs,
   fetchPages,
   fitBoards,
@@ -20,14 +22,18 @@ import {
   shareInFlight,
   type Pages
 } from './issues'
+import { pictureVersion, readPicture } from './bot-pictures'
 import { run } from './cli'
 import { focusTerminal } from './focus'
 import { readPluginVersion } from './manifest'
 import { readProjectPicture } from './project-icons'
 import { listProjects, storedIcon } from './projects'
 import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type ProjectRef } from './protocol'
+import { openTabCounts } from './open-tabs'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
 import { installedAgents, readDefaultAgent } from './settings'
+import { workflowProjects } from './workflows/commands'
+import { workflowRunner } from './workflows/run'
 
 const CREATE_TIMEOUT_MS = 110000
 const RETRY_AFTER_TIMEOUT_MS = 5 * 60 * 1000
@@ -159,12 +165,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     return null
   }
 
+  // Each bot's folder as last seen, so the panel asks for a picture by bot and never by path.
+  let botFolders = new Map<string, string | null>()
   // The panel checks this every few seconds, so it also carries the sessions: their names change as agents work.
   orca.panels.handle('project.active', async (input) => {
-    const { project, psJson, listJson } = await activeProject()
+    const [{ project, psJson, listJson }, tabCounts] = await Promise.all([activeProject(), openTabCounts()])
     const shown = input.projectId ?? project?.id
-    return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {} }
+    const found = botsOf(psJson)
+    botFolders = new Map(found.map((bot) => [bot.worktreeId, bot.folder]))
+    const bots = await Promise.all(found.map(async ({ folder, ...bot }) => ({ ...bot, picture: await pictureVersion(folder) })))
+    return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {}, open: openSessions(psJson, tabCounts), bots }
   })
+  orca.panels.handle('bot.picture', ({ worktreeId }) => readPicture(botFolders.get(worktreeId) ?? null))
   orca.panels.handle('projects.list', () => listProjects(log))
   orca.panels.handle('project.picture', async ({ projectId }) => readProjectPicture(await storedIcon(projectId, log)))
   orca.panels.handle('issues.load', loadIssues)
@@ -181,10 +193,21 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('session.focus', async ({ worktreeId, key }) => {
     // The worktree shows first and stays shown when its session's terminal cannot be focused, as for a chat.
-    await run('orca', ['worktree', 'activate', '--worktree', `id:${worktreeId}`, '--json'])
+    await orca.host.call('workspace.open', { workspaceId: worktreeId })
     await focusTerminal(orca.host, worktreeId, key).catch((error: Error) => log(`session.focus ${key}: ${error.message}`))
     return null
   })
+  const workflows = workflowRunner(orca)
+  orca.panels.handle('workflows.load', async () => {
+    const [list, projects] = await Promise.all([workflows.load(), workflowProjects()])
+    return { workflows: list, projects }
+  })
+  orca.panels.handle('workflow.start', ({ id }) => workflows.start(id))
+  orca.panels.handle('workflow.show', ({ id }) => workflows.show(id))
+  orca.panels.handle('workflow.stop', ({ id }) => workflows.stop(id))
+  orca.panels.handle('workflow.save', async (input) => workflows.save(input, await workflowProjects()))
+  orca.panels.handle('workflow.delete', ({ id }) => workflows.delete(id))
+  orca.panels.handle('workflows.reorder', ({ ids }) => workflows.reorder(ids))
   orca.panels.handle('plugin.version', () => readPluginVersion(log))
 
   orca.hooks.on('agent.launch.before', async (event, next) => {
