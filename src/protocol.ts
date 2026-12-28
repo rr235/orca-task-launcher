@@ -1,7 +1,11 @@
 // The panel <-> worker contract and the stored template shape, read by both sides.
 
+import type { Tone } from './tones'
+
+/** The icon the project has in Orca. `version` changes when the picture does; `project.picture` has the picture itself. */
+export type ProjectIcon = { type: 'symbol'; name: string } | { type: 'emoji'; emoji: string } | { type: 'letters'; text: string } | { type: 'picture'; version: string }
 /** An Orca project backed by a GitHub repo: `id` is Orca's project id, `repo` is `owner/name`. */
-export type ProjectRef = { id: string; repo: string; name: string }
+export type ProjectRef = { id: string; repo: string; name: string; /** The project's colour in Orca, as `#rrggbb`. */ color?: string; icon?: ProjectIcon }
 /** A stored per-project template; matched by `repo`, so renaming the project in Orca keeps it. */
 export type ProjectTemplate = { repo: string; name: string; template: string }
 export type Templates = { default: string; projects: ProjectTemplate[] }
@@ -74,6 +78,42 @@ export type IssueList =
       partial?: boolean
     }
 
+/** How a workflow's terminal joins the tab its project's workflows share: to the right of the last one, or below it. */
+export type WorkflowLayout = 'side-by-side' | 'stacked'
+
+/**
+ * A saved workflow, a command in the panel: `steps`, commands run in order in one terminal at `path`, the main checkout of the
+ * Orca project `projectId`, each after the one before succeeds. `url` is the address its server printed
+ * when it last started, or the one typed (`urlTyped`), null until it is known.
+ */
+export type Workflow = {
+  id: string
+  name: string
+  steps: string[]
+  projectId: string
+  path: string
+  url: string | null
+  /** The person typed `url`: a start never replaces it with a printed one. */
+  urlTyped?: boolean
+  /** The colour of its terminal icon; gray without one. */
+  color?: Tone
+  /** Stored only when `stacked`: without it, the terminal opens side by side. */
+  layout?: WorkflowLayout
+  /** Stored only when true: the terminal opens in a tab of its own, and `layout` waits unused. */
+  newTab?: boolean
+}
+/**
+ * What the panel sends to add (no `id`) or change a workflow. `url` set (even empty) replaces the address:
+ * empty means read it from the output at the next Run. Without
+ * `color`, `layout` or `newTab` it stays as it is.
+ */
+export type WorkflowInput = { id?: string; name: string; steps: string[]; projectId: string; url?: string; color?: Tone; layout?: WorkflowLayout; newTab?: boolean }
+/** A workflow as the panel lists it: whether it runs (`up`), and the open terminal it is watched in. */
+export type WorkflowStatus = Omit<Workflow, 'path' | 'urlTyped'> & { up: boolean; terminal: string | null }
+/** An Orca project, on GitHub or not, and its main checkout, which a workflow runs in; null when there is none here. */
+export type WorkflowProject = { id: string; name: string; path: string | null; color?: string; icon?: ProjectIcon }
+export type WorkflowList = { workflows: WorkflowStatus[]; projects: WorkflowProject[] }
+
 declare module 'orca' {
   interface PluginRequests {
     /**
@@ -81,8 +121,10 @@ declare module 'orca' {
      * sessions of `projectId`, the project the panel shows, or of the selected project without one.
      */
     'project.active': { input: { projectId?: string }; output: { project: ProjectRef | null; sessions: Record<number, Session> } }
-    /** The Orca projects backed by GitHub repos, for the project dropdown, sorted by name. */
+    /** The Orca projects backed by GitHub repos, for the project dropdown, in Orca's order. */
     'projects.list': { output: ProjectRef[] }
+    /** The picture a project has as its icon in Orca, as a data URL; null without one. */
+    'project.picture': { input: { projectId: string }; output: string | null }
     /** The issue list for a project. */
     'issues.load': { input: { projectId: string }; output: IssueList }
     /** The repo's GitHub project board fields; rejects when the board query fails. */
@@ -91,6 +133,17 @@ declare module 'orca' {
     'issue.start': { input: { projectId: string; repo: string; issue: Issue }; output: null }
     /** Shows the worktree, then brings the session's tab to the front where Orca allows it. */
     'session.focus': { input: { worktreeId: string; key: string }; output: null }
+    /** The workflows with their run states, and the projects one can run in. */
+    'workflows.load': { output: WorkflowList }
+    /** Runs the workflow in its open terminal, else in a new one; when it already runs, shows its terminal. */
+    'workflow.start': { input: { id: string }; output: null }
+    /** Closes the workflow's terminal. */
+    'workflow.stop': { input: { id: string }; output: null }
+    /** Adds a workflow, or changes the one with this `id`. While it runs, its steps and project stay. */
+    'workflow.save': { input: WorkflowInput; output: null }
+    /** Removes a workflow that does not run. */
+    'workflow.delete': { input: { id: string }; output: null }
+    'workflows.reorder': { input: { ids: string[] }; output: null }
     /** The plugin's version from its manifest; null when it cannot be read. */
     'plugin.version': { output: string | null }
   }

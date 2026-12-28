@@ -1,4 +1,4 @@
-// Runs the `orca` and `gh` CLIs as the same user. The worker starts under the Orca app, without the
+// Runs the `orca` and `gh` CLIs, `lsof` and `ps` as the same user. The worker starts under the Orca app, without the
 // login shell's PATH, so each tool is tried at its usual install locations too.
 import { execFile } from 'node:child_process'
 import process from 'node:process'
@@ -12,7 +12,10 @@ const ORCA_CLI = process.env.ORCA_CLI_COMMAND
 
 const CANDIDATES = {
   orca: ORCA_CLI,
-  gh: ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
+  gh: ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh'],
+  // lsof and ps find the terminal a workflow's server runs in.
+  lsof: ['lsof', '/usr/sbin/lsof', '/usr/bin/lsof'],
+  ps: ['ps', '/bin/ps', '/usr/bin/ps']
 } as const
 
 const DEFAULT_TIMEOUT_MS = 15000
