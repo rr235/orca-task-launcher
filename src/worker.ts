@@ -23,7 +23,8 @@ import {
 import { run } from './cli'
 import { focusTerminal } from './focus'
 import { readPluginVersion } from './manifest'
-import { listProjects } from './projects'
+import { readProjectPicture } from './project-icons'
+import { listProjects, storedIcon } from './projects'
 import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type ProjectRef } from './protocol'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
 import { installedAgents, readDefaultAgent } from './settings'
@@ -165,6 +166,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {} }
   })
   orca.panels.handle('projects.list', () => listProjects(log))
+  orca.panels.handle('project.picture', async ({ projectId }) => readProjectPicture(await storedIcon(projectId, log)))
   orca.panels.handle('issues.load', loadIssues)
   orca.panels.handle('boardFields.load', loadBoardFields)
   orca.panels.handle('issue.start', (input) => {

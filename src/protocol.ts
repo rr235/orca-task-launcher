@@ -1,7 +1,9 @@
 // The panel <-> worker contract and the stored template shape, read by both sides.
 
+/** The icon the project has in Orca. `version` changes when the picture does; `project.picture` has the picture itself. */
+export type ProjectIcon = { type: 'symbol'; name: string } | { type: 'emoji'; emoji: string } | { type: 'letters'; text: string } | { type: 'picture'; version: string }
 /** An Orca project backed by a GitHub repo: `id` is Orca's project id, `repo` is `owner/name`. */
-export type ProjectRef = { id: string; repo: string; name: string }
+export type ProjectRef = { id: string; repo: string; name: string; /** The project's colour in Orca, as `#rrggbb`. */ color?: string; icon?: ProjectIcon }
 /** A stored per-project template; matched by `repo`, so renaming the project in Orca keeps it. */
 export type ProjectTemplate = { repo: string; name: string; template: string }
 export type Templates = { default: string; projects: ProjectTemplate[] }
@@ -81,8 +83,10 @@ declare module 'orca' {
      * sessions of `projectId`, the project the panel shows, or of the selected project without one.
      */
     'project.active': { input: { projectId?: string }; output: { project: ProjectRef | null; sessions: Record<number, Session> } }
-    /** The Orca projects backed by GitHub repos, for the project dropdown, sorted by name. */
+    /** The Orca projects backed by GitHub repos, for the project dropdown, in Orca's order. */
     'projects.list': { output: ProjectRef[] }
+    /** The picture a project has as its icon in Orca, as a data URL; null without one. */
+    'project.picture': { input: { projectId: string }; output: string | null }
     /** The issue list for a project. */
     'issues.load': { input: { projectId: string }; output: IssueList }
     /** The repo's GitHub project board fields; rejects when the board query fails. */
