@@ -1,6 +1,7 @@
 // Reads of real `orca` and `gh` output shapes, trimmed to the fields used.
 import { assert, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   activeProjectId,
   agentIcon,
@@ -403,25 +404,20 @@ test('the panel and the files it imports use no Node modules, which its frame ca
     seen.add(file)
     const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
     assert.equal(/from\s+['"]node:/.test(source), false, `${file} imports a Node module`)
-    for (const [, relative] of source.matchAll(/from\s+['"]\.\/([\w.-]+)['"]/g)) {
-      visit(/\.tsx?$/.test(relative!) ? relative! : `${relative}.ts`)
+    for (const [, relative] of source.matchAll(/from\s+['"](\.[\w./-]+)['"]/g)) {
+      visit(`${join(dirname(file), relative!)}.ts`)
     }
   }
-  visit('panel.tsx')
-  assert.ok(seen.has('issues.ts') && seen.has('protocol.ts'))
+  visit('panel/main.ts')
+  assert.ok(seen.has('issues.ts') && seen.has('workflows/shared.ts'))
 })
 
-test('an agent at work has its icon in colour, and every icon ships with the plugin', () => {
-  assert.equal(agentIcon('claude', 'dark', true), 'assets/agents/claude.png')
-  assert.equal(agentIcon('claude', 'dark', false), 'assets/agents/claude-dark.png')
-  assert.equal(agentIcon('gemini', 'dark', true), null)
+test('every agent icon ships with the plugin, and other agents have none', () => {
   for (const agent of ['claude', 'codex']) {
-    for (const scheme of ['dark', 'light']) {
-      for (const working of [true, false]) {
-        readFileSync(new URL(`../${agentIcon(agent, scheme, working)}`, import.meta.url))
-      }
-    }
+    readFileSync(new URL(`../${agentIcon(agent)}`, import.meta.url))
   }
+  assert.equal(agentIcon('gemini'), null)
+  assert.equal(agentIcon(null), null)
 })
 
 test('every open session shows, with an issue or without, and holds its place as agents change state', () => {
