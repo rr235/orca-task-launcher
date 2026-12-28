@@ -5,9 +5,12 @@ import { realpath } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { run } from '../cli'
 import { paneOfTerminal, terminalServing } from './terminals'
+import type { TerminalRow } from './terminals'
 import type { Workflow } from '../protocol'
-import { commandRunning, foregroundCommands, listenerPids, listenersInFolder, orcaVariables, portOf, processFolders, processParent } from './rules'
-import type { OrcaVariables, RunObservation } from './rules'
+import { commandRunning, foregroundCommands, listenerPids, listenersInFolder, orcaVariables, processFolders, processParent } from './processes'
+import type { OrcaVariables } from './processes'
+import { portOf } from './rules'
+import type { RunObservation } from './rules'
 
 const PORT_TIMEOUT_MS = 400
 
@@ -79,8 +82,8 @@ async function variablesOf(log: Log, pids: readonly number[]): Promise<Map<numbe
   }
 }
 
-/** The Orca terminal the listeners on a port were started in, as `terminalServing` in orca/terminals.ts finds it. */
-async function servingTerminal(log: Log, pids: readonly number[], terminalsJson: string, agents: ReadonlySet<string>): Promise<string | null> {
+/** The Orca terminal the listeners on a port were started in, as `terminalServing` in src/workflows/terminals.ts finds it. */
+async function servingTerminal(log: Log, pids: readonly number[], terminals: readonly TerminalRow[], agents: ReadonlySet<string>): Promise<string | null> {
   const processOf = async (pid: number) => {
     let parent
     try {
@@ -93,11 +96,11 @@ async function servingTerminal(log: Log, pids: readonly number[], terminalsJson:
     const variables = parent.detached ? undefined : (await variablesOf(log, [pid])).get(pid)
     return { ...parent, paneKey: variables?.paneKey ?? null, handle: variables?.handle ?? null }
   }
-  return terminalServing(pids, processOf, terminalsJson, agents)
+  return terminalServing(pids, processOf, terminals, agents)
 }
 
 /** Read observations separately from the terminal ownership policy in rules.ts. */
-export function probe(terminalsJson: string, agents: () => Promise<ReadonlySet<string>>, log: Log) {
+export function probe(terminals: readonly TerminalRow[], agents: () => Promise<ReadonlySet<string>>, log: Log) {
   // One read per probe, made only when a terminal is asked about: the foreground commands by name,
   // then the Orca variables of those processes alone.
   let foreground: Promise<Map<number, OrcaVariables>> | null = null
@@ -108,7 +111,7 @@ export function probe(terminalsJson: string, agents: () => Promise<ReadonlySet<s
         return ''
       })
       .then((list) => variablesOf(log, foregroundCommands(list))))
-  const running = async (terminal: string) => commandRunning(await foregroundVariables(), paneOfTerminal(terminalsJson, terminal), terminal)
+  const running = async (terminal: string) => commandRunning(await foregroundVariables(), paneOfTerminal(terminals, terminal), terminal)
   return {
     commandRunning: running,
     async observe(a: Workflow, own: string | null, listening = false): Promise<RunObservation> {
@@ -118,7 +121,7 @@ export function probe(terminalsJson: string, agents: () => Promise<ReadonlySet<s
       if (port && ((await portOpen(port)) || listening)) {
         const pids = await listeners(log, port)
         if (pids.length) {
-          serving = await servingTerminal(log, pids, terminalsJson, await agents())
+          serving = await servingTerminal(log, pids, terminals, await agents())
           sameFolder = !own && serving !== null && (await inFolder(log, pids, a.path))
         }
       }

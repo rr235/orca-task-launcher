@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { execFileSync } from 'node:child_process'
 import type { Workflow, WorkflowProject } from '../protocol'
-import { listenerPids, listenersInFolder, portOf, printedUrl, orcaVariables, processFolders, processParent, relearnedUrl, runningProblem, saveWorkflow, storedWorkflows } from './rules'
+import { portOf, printedUrl, relearnedUrl, runningProblem, saveWorkflow, storedWorkflows } from './rules'
 import { normalUrl, rerunCommand, runCommand } from './shared'
 
 test('finds the address a dev server printed, preferring its Local line', () => {
@@ -120,37 +120,6 @@ test('saves a new tab beside the layout it leaves unused, and stores nothing whe
   assert.ok(!('newTab' in off))
   assert.equal(off.layout, 'stacked', 'the split chosen before comes back')
   assert.equal(saveWorkflow([], { name: 'Docs', steps: ['x'], projectId: 'p-web', newTab: true }, PROJECT_LIST, 'd')[0].newTab, true)
-})
-
-test('reads a server process and the terminal it was started in', () => {
-  assert.deepEqual(listenerPids('12320\n12320\n\n1\n'), [12320], 'once each, never launchd')
-  assert.deepEqual(listenerPids(''), [])
-  // Whose port it is: a listener of another service on the same port is never the workflow's.
-  const folders = processFolders('p101\nfcwd\nn/c/kb\np102\nfcwd\nn/c/kb/apps/web\np103\nfcwd\nn/c/kb-other\n')
-  assert.deepEqual([...folders], [[101, '/c/kb'], [102, '/c/kb/apps/web'], [103, '/c/kb-other']])
-  assert.equal(listenersInFolder([101, 102], folders, '/c/kb'), true, 'the folder and one below it')
-  assert.equal(listenersInFolder([101, 103], folders, '/c/kb'), false, 'a sibling folder with the same prefix')
-  assert.equal(listenersInFolder([104], folders, '/c/kb'), false, 'a folder lsof could not read')
-  assert.equal(listenersInFolder([], folders, '/c/kb'), false, 'nothing listens')
-  assert.deepEqual(processParent('  27643 ttys004\n'), { ppid: 27643, detached: false })
-  assert.equal(processParent('1 ??').detached, true, 'a macOS daemon')
-  assert.equal(processParent('1 ?').detached, true, 'a Linux daemon')
-  assert.equal(processParent('1 ??').ppid, null, 'the walk ends at launchd')
-})
-
-test('keeps only the two Orca variables from an environment', () => {
-  const variables = orcaVariables(
-    [
-      '5 bun run kb:ui TERM=xterm HOME=/u ORCA_TERMINAL_HANDLE=term_old ORCA_PANE_KEY=tab1:leaf1 SECRET=x',
-      '6 node serve.mjs HOME=/u',
-      '7 echo xORCA_PANE_KEY=tab9:leaf9'
-    ].join('\n')
-  )
-  assert.deepEqual([...variables], [
-    [5, { paneKey: 'tab1:leaf1', handle: 'term_old' }],
-    [6, { paneKey: null, handle: null }],
-    [7, { paneKey: null, handle: null }]
-  ])
 })
 
 test('a running workflow permits metadata edits but must stop before removal or execution changes', () => {

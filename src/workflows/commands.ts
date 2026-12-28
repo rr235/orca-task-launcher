@@ -1,9 +1,9 @@
-// The `orca` CLI commands the workflows run, one function each. Lists answer the CLI's JSON as it is, for
-// the lookups here and in terminals.ts to read.
+// The `orca` CLI commands the workflows run, one function each.
 import { run } from '../cli'
 import type { Project } from '../projects'
 import type { WorkflowLayout, WorkflowProject } from '../protocol'
-import { handleOf } from './terminals'
+import { handleOf, liveTerminals } from './terminals'
+import type { TerminalRow } from './terminals'
 
 // Creating a terminal waits for Orca to open it.
 const OPEN_TIMEOUT_MS = 30000
@@ -36,7 +36,7 @@ export function agentPanes(psJson: string): Set<string> {
 
 /** Every workspace with its agents, `orca worktree ps --json`. */
 export const listWorkspaces = (): Promise<string> => run('orca', ['worktree', 'ps', '--json'])
-export const listTerminals = (): Promise<string> => run('orca', ['terminal', 'list', '--json'])
+export const listTerminals = async (): Promise<TerminalRow[]> => liveTerminals(await run('orca', ['terminal', 'list', '--json']))
 
 /** Up to `limit` lines of a terminal's output, from `cursor` when given, else its tail. */
 export const readTerminal = (terminal: string, limit: string, cursor?: string | null): Promise<string> =>

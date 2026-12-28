@@ -3,6 +3,7 @@
 // as running only while the process on its port was started in that terminal (`runState`). Unless
 // typed, its address is learned again from what the server prints at each start.
 import { lastTerminalOf, terminalAlive, terminalByTitle } from './terminals'
+import type { TerminalRow } from './terminals'
 import type { Workflow, WorkflowInput, WorkflowProject } from '../protocol'
 import { isTone, TONES } from '../tones'
 import { isLayout, normalUrl, runCommand } from './shared'
@@ -15,20 +16,20 @@ export const terminalTitle = (workflow: Pick<Workflow, 'id' | 'name'>): string =
 const titleMark = (workflow: Pick<Workflow, 'id'>): string => ` (${workflow.id})`
 
 /**
- * Each workflow's own terminal in `orca terminal list --json`: the one the panel started it in
+ * Each workflow's own terminal among the live ones: the one the panel started it in
  * (`known`, by handle) while it is open in the workflow's folder, else one with its title. A closed
  * or disconnected watched terminal stays null; a workflow never watched has no entry. Workflows share
  * a tab, so a terminal another workflow was started in is never found by title.
  */
 export function workflowTerminals(
   workflows: readonly Pick<Workflow, 'id' | 'name' | 'path'>[],
-  terminalsJson: string,
+  terminals: readonly TerminalRow[],
   known: Readonly<Record<string, string>>
 ): Record<string, string | null> {
   return Object.fromEntries(
     workflows.flatMap((a) => {
       const handle = known[a.id]
-      const live = handle && terminalAlive(terminalsJson, handle, a.path) ? handle : terminalByTitle(terminalsJson, titleMark(a), a.path, othersTerminals(known, a.id))
+      const live = handle && terminalAlive(terminals, handle, a.path) ? handle : terminalByTitle(terminals, titleMark(a), a.path, othersTerminals(known, a.id))
       return handle || live ? [[a.id, live]] : []
     })
   )
@@ -43,15 +44,15 @@ const othersTerminals = (known: Readonly<Record<string, string>>, id: string) =>
 export function neighbourTerminal(
   workflow: Pick<Workflow, 'id' | 'path' | 'newTab'>,
   workflows: readonly Pick<Workflow, 'id' | 'name' | 'path' | 'newTab'>[],
-  terminalsJson: string,
+  terminals: readonly TerminalRow[],
   known: Readonly<Record<string, string>>
 ): string | null {
   if (workflow.newTab) {
     return null
   }
   const others = workflows.filter((a) => a.id !== workflow.id && a.path === workflow.path && !a.newTab)
-  const open = Object.values(workflowTerminals(others, terminalsJson, known)).filter((handle) => handle !== null)
-  return lastTerminalOf(terminalsJson, new Set(open))
+  const open = Object.values(workflowTerminals(others, terminals, known)).filter((handle) => handle !== null)
+  return lastTerminalOf(terminals, new Set(open))
 }
 
 /** The port an address points at, or null for one that is not a local http address. */
@@ -177,34 +178,6 @@ export function runningProblem(workflow: Workflow, next: Workflow | undefined): 
   return null
 }
 
-/** The process ids `lsof -t` prints, one per line. */
-export function listenerPids(output: string): number[] {
-  return [...new Set(output.split('\n').map((line) => Number(line.trim())).filter((pid) => Number.isInteger(pid) && pid > 1))]
-}
-
-/** Each process's working folder, from `lsof -a -d cwd -Fpn -p <pids>`: a `p<pid>` line, then `n<path>`. */
-export function processFolders(output: string): Map<number, string> {
-  const folders = new Map<number, string>()
-  let pid: number | null = null
-  for (const line of output.split('\n')) {
-    if (line.startsWith('p')) {
-      pid = Number(line.slice(1))
-    } else if (line.startsWith('n') && pid !== null && Number.isInteger(pid)) {
-      folders.set(pid, line.slice(1))
-    }
-  }
-  return folders
-}
-
-/** Whether the processes listening on a port are the workflow's: each runs in its folder or below. */
-export function listenersInFolder(pids: readonly number[], folders: ReadonlyMap<number, string>, path: string): boolean {
-  const root = path.replace(/\/+$/, '')
-  return pids.length > 0 && pids.every((pid) => {
-    const folder = folders.get(pid)
-    return folder !== undefined && (folder === root || folder.startsWith(`${root}/`))
-  })
-}
-
 /**
  * The address to keep once a start printed `printed`: the stored one while the port is the same,
  * since an address typed before typed ones were marked (such as `demo.localhost:3100` for a server
@@ -212,37 +185,6 @@ export function listenersInFolder(pids: readonly number[], folders: ReadonlyMap<
  */
 export function relearnedUrl(stored: string | null, printed: string): string {
   return stored && portOf(stored) !== null && portOf(stored) === portOf(printed) ? stored : printed
-}
-
-/** A process's parent and whether it lacks a controlling terminal, from `ps -o ppid=,tty= -p <pid>`.
- *  A daemon has none (`??` on macOS, `?` on Linux). */
-export type ProcessParent = { ppid: number | null; detached: boolean }
-
-export function processParent(output: string): ProcessParent {
-  const [, ppidText, tty] = /^\s*(\d+)\s+(\S+)/.exec(output) ?? []
-  const ppid = Number(ppidText)
-  return { ppid: Number.isInteger(ppid) && ppid > 1 ? ppid : null, detached: !tty || /^\?+$/.test(tty) }
-}
-
-/** The Orca terminal a process was started in: Orca puts `ORCA_PANE_KEY` and `ORCA_TERMINAL_HANDLE` in a terminal's environment. */
-export type OrcaVariables = { paneKey: string | null; handle: string | null }
-
-/**
- * Each process's two Orca variables, by pid, from `ps eww -o pid=,command= -p <pids>`. macOS can only
- * hand over a process's whole environment, so each line is cut down to these two as it is read.
- */
-export function orcaVariables(output: string): Map<number, OrcaVariables> {
-  const found = new Map<number, OrcaVariables>()
-  for (const line of output.split('\n')) {
-    const pid = Number(/^\s*(\d+)\s/.exec(line)?.[1])
-    if (pid) {
-      found.set(pid, {
-        paneKey: /\sORCA_PANE_KEY=(\S+)/.exec(line)?.[1] ?? null,
-        handle: /\sORCA_TERMINAL_HANDLE=(term_\S+)/.exec(line)?.[1] ?? null
-      })
-    }
-  }
-  return found
 }
 
 /** Observations of a workflow's listener and foreground command, read by the worker. */
@@ -308,27 +250,4 @@ export function startStep(state: RunState, own: string | null, commandRunning: b
     return state.up || commandRunning ? 'show' : 'rerun'
   }
   return state.up ? 'show' : 'create'
-}
-
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'login'])
-
-/**
- * The foreground processes (`+`) in a terminal, other than shells, from `ps -ax -o pid=,tty=,stat=,comm=`:
- * the commands that may run in an Orca terminal. Prompt helpers run in the background.
- */
-export function foregroundCommands(psOutput: string): number[] {
-  return psOutput.split('\n').flatMap((line) => {
-    const [, pid, tty, stat, program] = /^\s*(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line) ?? []
-    const name = program?.trim().split('/').pop()?.replace(/^-/, '') ?? ''
-    return pid && stat.includes('+') && !/^\?+$/.test(tty) && name && !SHELLS.has(name) ? [Number(pid)] : []
-  })
-}
-
-/**
- * Whether one of these foreground commands runs in the terminal, by its Orca variables. macOS hides
- * the environment of its own binaries, so a command such as `/bin/sleep` is not seen; dev servers
- * (node, bun, deno) are.
- */
-export function commandRunning(variables: ReadonlyMap<number, OrcaVariables>, paneKey: string | null, handle: string): boolean {
-  return [...variables.values()].some((v) => (paneKey !== null && v.paneKey === paneKey) || v.handle === handle)
 }

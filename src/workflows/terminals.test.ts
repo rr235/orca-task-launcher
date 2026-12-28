@@ -1,11 +1,11 @@
 import { assert, test } from 'orca/testing'
 import { agentPanes, parseWorkflowProjects } from './commands'
-import { handleOf, outputCursor, terminalAlive, terminalByTitle, terminalOfProcess, terminalServing, terminalTail } from './terminals'
+import { handleOf, liveTerminals, outputCursor, terminalAlive, terminalByTitle, terminalOfProcess, terminalServing, terminalTail } from './terminals'
 
 test('finds a live terminal by title or handle in its checkout', () => {
-  const terminals = JSON.stringify({
+  const terminals = liveTerminals(JSON.stringify({
     result: { terminals: [{ handle: 'term_1', title: 'Dev (a)', worktreePath: '/c/a', connected: true }, { handle: 'term_2', title: 'x', worktreePath: '/c/a', connected: false }] }
-  })
+  }))
   assert.equal(terminalByTitle(terminals, ' (a)', '/c/a'), 'term_1')
   assert.equal(terminalByTitle(terminals, ' (a)', '/c/b'), null, 'moving a project rejects the old terminal title')
   assert.equal(terminalAlive(terminals, 'term_1', '/c/a'), true)
@@ -29,7 +29,7 @@ test('finds the panes agents run in', () => {
   assert.deepEqual([...agentPanes(ps)], ['tab3:leaf3'])
 })
 
-const SERVING = JSON.stringify({
+const SERVING = liveTerminals(JSON.stringify({
   result: {
     terminals: [
       { handle: 'term_new', tabId: 'tab1', leafId: 'leaf1', connected: true },
@@ -38,7 +38,7 @@ const SERVING = JSON.stringify({
       { handle: 'term_other', tabId: 'tab4', leafId: 'leaf4', connected: true }
     ]
   }
-})
+}))
 const AGENTS = new Set(['tab3:leaf3'])
 
 test('finds the terminal by pane, else handle, never an agent\'s', () => {
