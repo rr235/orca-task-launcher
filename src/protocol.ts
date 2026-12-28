@@ -133,6 +133,17 @@ declare module 'orca' {
     'issue.start': { input: { projectId: string; repo: string; issue: Issue }; output: null }
     /** Shows the worktree, then brings the session's tab to the front where Orca allows it. */
     'session.focus': { input: { worktreeId: string; key: string }; output: null }
+    /** The workflows with their run states, and the projects one can run in. */
+    'workflows.load': { output: WorkflowList }
+    /** Runs the workflow in its open terminal, else in a new one; when it already runs, shows its terminal. */
+    'workflow.start': { input: { id: string }; output: null }
+    /** Closes the workflow's terminal. */
+    'workflow.stop': { input: { id: string }; output: null }
+    /** Adds a workflow, or changes the one with this `id`. While it runs, its steps and project stay. */
+    'workflow.save': { input: WorkflowInput; output: null }
+    /** Removes a workflow that does not run. */
+    'workflow.delete': { input: { id: string }; output: null }
+    'workflows.reorder': { input: { ids: string[] }; output: null }
     /** The plugin's version from its manifest; null when it cannot be read. */
     'plugin.version': { output: string | null }
   }

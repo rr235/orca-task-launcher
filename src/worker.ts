@@ -1,4 +1,4 @@
-// Serves the Task Launcher panel and rewrites the agent's draft when an issue is started from Projects.
+// Serves the Task Launcher panel, runs its workflows and rewrites the agent's draft when an issue is started from Projects.
 // Orca transpiles this file when it loads: no build step. Plugins have no host method for projects,
 // issues or worktree creation, so the worker asks the `orca` and `gh` CLIs, which run as the same
 // user. A hook failure passes, leaving Orca's default draft.
@@ -28,6 +28,8 @@ import { listProjects, storedIcon } from './projects'
 import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type ProjectRef } from './protocol'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
 import { installedAgents, readDefaultAgent } from './settings'
+import { listWorkspaces, workflowProjects } from './workflows/commands'
+import { workflowRunner } from './workflows/run'
 
 const CREATE_TIMEOUT_MS = 110000
 const RETRY_AFTER_TIMEOUT_MS = 5 * 60 * 1000
@@ -185,6 +187,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     await focusTerminal(orca.host, worktreeId, key).catch((error: Error) => log(`session.focus ${key}: ${error.message}`))
     return null
   })
+  const workflows = workflowRunner(orca)
+  orca.panels.handle('workflows.load', async () => {
+    const [output, projects, workspacesJson] = await Promise.all([workflows.read(), workflowProjects(), listWorkspaces()])
+    return { workflows: await workflows.statuses(output, workspacesJson), projects }
+  })
+  orca.panels.handle('workflow.start', ({ id }) => workflows.start(id))
+  orca.panels.handle('workflow.stop', ({ id }) => workflows.stop(id))
+  orca.panels.handle('workflow.save', async (input) => workflows.save(input, await workflowProjects()))
+  orca.panels.handle('workflow.delete', ({ id }) => workflows.delete(id))
+  orca.panels.handle('workflows.reorder', ({ ids }) => workflows.reorder(ids))
   orca.panels.handle('plugin.version', () => readPluginVersion(log))
 
   orca.hooks.on('agent.launch.before', async (event, next) => {
