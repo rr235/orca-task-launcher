@@ -24,7 +24,7 @@ import {
 } from './issues'
 import { pictureVersion, readPicture } from './bot-pictures'
 import { run } from './cli'
-import { FOLDER, focusTerminal } from './focus'
+import { focusTerminal } from './focus'
 import { readPluginVersion } from './manifest'
 import { readProjectPicture } from './project-icons'
 import { listProjects, storedIcon } from './projects'
@@ -193,12 +193,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('session.focus', async ({ worktreeId, key }) => {
     // The worktree shows first and stays shown when its session's terminal cannot be focused, as for a chat.
-    if (worktreeId.startsWith(FOLDER)) {
-      // The CLI cannot show a folder workspace; the host can.
-      await orca.host.call('workspace.open', { workspaceId: worktreeId })
-    } else {
-      await run('orca', ['worktree', 'activate', '--worktree', `id:${worktreeId}`, '--json'])
-    }
+    await orca.host.call('workspace.open', { workspaceId: worktreeId })
     await focusTerminal(orca.host, worktreeId, key).catch((error: Error) => log(`session.focus ${key}: ${error.message}`))
     return null
   })
