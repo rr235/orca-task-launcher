@@ -276,11 +276,9 @@ const formOpener = (): string => {
 }
 const leaveForm = (): void => changeMode(workflows.close, formOpener())
 
-async function saveWorkflows(request: () => Promise<void>, done: string): Promise<void> {
-  const { mode } = state.workflows
+async function saveWorkflows(request: () => Promise<boolean>, done: string): Promise<void> {
   const opener = formOpener()
-  await request()
-  if (state.workflows.mode !== mode) {
+  if (await request()) {
     announce(done)
     // A deleted command's row is gone.
     focusIfLost(find(opener) ?? find('[data-action="wf-manage"]'))

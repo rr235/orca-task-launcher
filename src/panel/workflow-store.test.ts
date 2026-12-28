@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { WorkflowInput, WorkflowStatus } from '../protocol'
-import { openStore, settle } from './testing'
+import { held, openStore, settle } from './testing'
 import type { Store } from './store'
 import { draftProblem, type WorkflowState } from './workflow-store'
 import { colorPicker, workflowBody } from './workflow-view'
@@ -125,6 +125,37 @@ test('moving saves the whole order, and the ends stay put', () =>
     await workflows.move('c', -1)
     assert.deepEqual(state.list?.map((w) => w.id), ['c', 'a', 'b'])
     assert.deepEqual(calls.filter(([name]) => name === 'workflows.reorder').map(([, input]) => input), [{ ids: ['c', 'a', 'b'] }])
+  }))
+
+test('a move made while an earlier one is read back stays', () =>
+  withWorkflows([workflow('a'), workflow('b'), workflow('c')], async ({ workflows, state, answers }) => {
+    const load = answers['workflows.load']!
+    const first = held<null>()
+    answers['workflows.load'] = (input) => {
+      const early = load(input)
+      answers['workflows.load'] = () => new Promise(() => {})
+      return first.promise.then(() => early)
+    }
+    void workflows.move('a', 1)
+    await settle()
+    void workflows.move('a', 2)
+    first.resolve(null)
+    await settle()
+    assert.deepEqual(state.list?.map((w) => w.id), ['b', 'c', 'a'])
+  }))
+
+test('a save that ends late leaves the form opened since alone, and still says when it failed', () =>
+  withWorkflows([workflow('a')], async ({ workflows, state, answers }) => {
+    const save = held<null>()
+    answers['workflow.save'] = () => save.promise.then(() => Promise.reject(new Error('gone')))
+    workflows.edit('a')
+    const saving = workflows.save()
+    workflows.close()
+    workflows.edit(null, 'web')
+    workflows.editDraft({ name: 'Build' })
+    save.resolve(null)
+    assert.equal(await saving, false)
+    assert.deepEqual([state.mode, state.draft?.name, state.formError, state.error], ['edit', 'Build', null, 'Could not save Run a.'])
   }))
 
 test('a saved command is shown as text', () =>

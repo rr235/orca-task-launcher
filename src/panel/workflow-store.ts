@@ -77,6 +77,11 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
   let disposed = false
   let loadedAt = 0
   let reading: Promise<void> | null = null
+  // The changes shown before they are saved, ever and still on their way.
+  let changes = 0
+  let unsaved = 0
+  // Which opening of the form shows, so a save that ends late leaves a newer one alone.
+  let opened = 0
 
   // An unsaved form is kept too: Orca closes the page whenever another sidebar tab shows.
   function commit(change: Partial<WorkflowState> = {}): void {
@@ -87,11 +92,13 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
   }
 
   async function read(): Promise<void> {
+    const before = unsaved ? null : changes
     try {
       const { workflows, projects } = await orca.plugin.request('workflows.load', undefined, { timeoutMs: 60000 })
       if (!disposed) {
         // What a Run or a save reported stays until the next one: this read says nothing about it.
-        commit({ list: workflows, projects, error: state.error === LOAD_FAILED ? null : state.error })
+        // One from before a change was saved still has the old list.
+        commit({ list: before === changes ? workflows : state.list, projects, error: state.error === LOAD_FAILED ? null : state.error })
       }
     } catch {
       if (!disposed) {
@@ -107,6 +114,19 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
   const reload = async (): Promise<void> => {
     await reading
     await load()
+  }
+
+  /** Shows a change at once, saves it, and reads the list again. */
+  async function saveShown(list: WorkflowStatus[], request: () => Promise<unknown>, fallback: string): Promise<void> {
+    ++changes
+    ++unsaved
+    commit({ list, error: null })
+    const problem = await request().then(() => null, (error) => problemOf(error, fallback))
+    --unsaved
+    await reload()
+    if (problem) {
+      commit({ error: problem })
+    }
   }
 
   async function start(id: string, wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<void> {
@@ -170,6 +190,7 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
 
   /** Opens the form for a workflow, or for a new one in `projectId`. */
   function edit(id: string | null, projectId = ''): void {
+    ++opened
     const w = state.list?.find((item) => item.id === id)
     const runnable = (project: string) => (state.projects.some((p) => p.id === project && p.path) ? project : '')
     commit({
@@ -194,52 +215,50 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
       return
     }
     const { name, steps, projectId } = w
-    commit({ list: (state.list ?? []).map((item) => (item.id === id ? { ...item, color } : item)), error: null })
-    const problem = await orca.plugin.request('workflow.save', { id, name, steps, projectId, color }).then(() => null, (error) => problemOf(error, `Could not save the colour of ${name}.`))
-    // A read that was under way may have put the old colour back.
-    await reload()
-    if (problem) {
-      commit({ error: problem })
-    }
+    const list = (state.list ?? []).map((item) => (item.id === id ? { ...item, color } : item))
+    await saveShown(list, () => orca.plugin.request('workflow.save', { id, name, steps, projectId, color }), `Could not save the colour of ${name}.`)
   }
 
   /** Closes the form without saving, back to the view it opened from: Edit is in the manage view, New in the list. */
   function close(): void {
+    ++opened
     commit({ mode: state.draft?.id ? 'manage' : 'list', draft: null, formError: null })
   }
 
-  async function submit(request: () => Promise<unknown>, fallback: string): Promise<void> {
+  /** Sends the form and closes it. Answers whether that worked. */
+  async function submit(request: () => Promise<unknown>, fallback: string): Promise<boolean> {
     if (state.saving) {
-      return
+      return false
     }
+    const form = opened
     commit({ saving: true, formError: null })
-    try {
-      await request()
+    const problem = await request().then(() => null, (error) => problemOf(error, fallback))
+    if (problem) {
+      commit(form === opened ? { formError: problem } : { error: problem })
+    } else if (form === opened) {
       close()
-    } catch (error) {
-      state.formError = problemOf(error, fallback)
     }
     commit({ saving: false })
     await reload()
+    return !problem
   }
 
-  async function save(): Promise<void> {
+  async function save(): Promise<boolean> {
     if (state.draft) {
       const draft = state.draft
       const problem = draftProblem(draft)
       if (problem) {
         commit({ formError: problem })
-        return
+        return false
       }
-      await submit(() => orca.plugin.request('workflow.save', draft), `Could not save ${draft.name.trim()}.`)
+      return submit(() => orca.plugin.request('workflow.save', draft), `Could not save ${draft.name.trim()}.`)
     }
+    return false
   }
 
-  async function remove(): Promise<void> {
+  async function remove(): Promise<boolean> {
     const id = state.draft?.id
-    if (id) {
-      await submit(() => orca.plugin.request('workflow.delete', { id }), 'Could not delete the command.')
-    }
+    return id ? submit(() => orca.plugin.request('workflow.delete', { id }), 'Could not delete the command.') : false
   }
 
   /** Moves a workflow to a place in the whole list, shown at once and then saved. */
@@ -250,13 +269,7 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
       return
     }
     list.splice(to, 0, ...list.splice(from, 1))
-    commit({ list, error: null })
-    const saved = await orca.plugin.request('workflows.reorder', { ids: list.map((w) => w.id) }).then(() => true, () => false)
-    // A read that was under way may have put the old order back.
-    await reload()
-    if (!saved) {
-      commit({ error: 'Could not save the order.' })
-    }
+    await saveShown(list, () => orca.plugin.request('workflows.reorder', { ids: list.map((w) => w.id) }), 'Could not save the order.')
   }
 
   /** Watches the run states: closely while the commands show, slowly while one runs, not at all otherwise. */
