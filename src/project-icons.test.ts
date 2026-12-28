@@ -10,7 +10,8 @@ test('reads each type of icon Orca stores, and a new picture has a new version',
   assert.deepEqual(projectIcon({ type: 'emoji', emoji: '🚀' }), { type: 'emoji', emoji: '🚀' })
   assert.deepEqual(projectIcon({ type: 'letters', text: 'TL' }), { type: 'letters', text: 'TL' })
   assert.equal(projectIcon(AVATAR)?.type, 'picture')
-  assert.notDeepEqual(projectIcon(AVATAR), projectIcon(UPLOAD))
+  assert.notDeepEqual(projectIcon(AVATAR, 0), projectIcon(AVATAR, 24 * 60 * 60 * 1000), 'an avatar can change at the same address')
+  assert.deepEqual(projectIcon(UPLOAD, 0), projectIcon(UPLOAD, 24 * 60 * 60 * 1000))
   for (const icon of [null, undefined, {}, { type: 'lucide', name: 3 }, { type: 'image', src: 'http://github.com/a.png' }, { type: 'image', src: 'https://example.com/a.png' }]) {
     assert.equal(projectIcon(icon), null)
   }

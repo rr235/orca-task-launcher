@@ -2,7 +2,7 @@
 
 import type { Tone } from './tones'
 
-/** The icon the project has in Orca. `version` changes when the picture does; `project.picture` has the picture itself. */
+/** The icon the project has in Orca. `version` changes when the picture does, and daily for one kept by address; `project.picture` has the picture itself. */
 export type ProjectIcon = { type: 'symbol'; name: string } | { type: 'emoji'; emoji: string } | { type: 'letters'; text: string } | { type: 'picture'; version: string }
 /** An Orca project backed by a GitHub repo: `id` is Orca's project id, `repo` is `owner/name`. */
 export type ProjectRef = { id: string; repo: string; name: string; /** The project's colour in Orca, as `#rrggbb`. */ color?: string; icon?: ProjectIcon }

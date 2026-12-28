@@ -499,9 +499,12 @@ export function shareInFlight<T>(load: (key: string) => Promise<T>): (key: strin
   }
 }
 
-// Orca refuses a worker answer of 1 MiB of JSON or more. A long list of long titles and many labels
-// can come near it, so an answer keeps a margin below.
+// Orca refuses a worker answer of this many bytes of JSON or more.
+const MAX_ANSWER_BYTES = 1024 * 1024
+// A long list of long titles and many labels can come near it, so a list keeps a margin below.
 export const MAX_REPLY_BYTES = 900 * 1024
+// A picture's size is known exactly, so it needs less: base64 takes 4 characters for every 3 bytes, after a short prefix.
+export const MAX_PICTURE_BYTES = ((MAX_ANSWER_BYTES - 2048) * 3) / 4
 
 // TextEncoder, not Buffer: the panel imports this file too, and its frame has no Node modules.
 const encoder = new TextEncoder()
