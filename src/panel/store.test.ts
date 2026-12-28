@@ -208,6 +208,45 @@ test('a template edit the page closed on is saved at the next opening', async ()
   assert.equal(kept.get('unsavedTemplates'), null)
 })
 
+test('an edit made before the templates could be read is saved over them, never over the defaults', async () => {
+  const all = { default: 'All {{repo}}', projects: [{ repo: API.repo, name: 'API', template: 'Api' }] }
+  const stored = new Map<string, unknown>([['templates', all]])
+  const get = stored.get.bind(stored)
+  let reads = 0
+  stored.get = (key) => {
+    if (++reads === 1) {
+      throw new Error('storage is busy')
+    }
+    return get(key)
+  }
+  const panel = openStore({}, undefined, stored)
+  await settle()
+  panel.store.editTemplate('Web')
+  panel.stop()
+  await settle()
+  assert.deepEqual(get('templates'), { ...all, projects: [...all.projects, { repo: WEB.repo, name: 'Web', template: 'Web' }] })
+})
+
+test('Start saves again an edit whose save failed', async () => {
+  const stored = new Map<string, unknown>()
+  const set = stored.set.bind(stored)
+  const panel = openStore({}, undefined, stored)
+  await settle()
+  stored.set = () => {
+    throw new Error('storage is busy')
+  }
+  panel.store.set({ popover: 'prompt' })
+  panel.store.editTemplate('Web')
+  panel.store.set({ popover: null })
+  await settle()
+  assert.equal(panel.store.state.error, 'Could not save the prompt template.')
+  stored.set = set
+  await panel.store.start(ISSUES[1]!)
+  assert.equal((stored.get('templates') as { projects: { template: string }[] }).projects[0]?.template, 'Web')
+  assert.equal(count(panel, 'issue.start'), 1)
+  panel.stop()
+})
+
 test('Start on a picked project starts it there', async () => {
   const panel = openStore({ 'issues.load': forProject })
   await settle()
