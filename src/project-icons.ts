@@ -2,7 +2,7 @@
 // project list, as several can be more than Orca lets one answer hold: the panel asks for each by itself.
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { MAX_PICTURE_BYTES } from './bot-pictures'
+import { MAX_PICTURE_BYTES } from './issues'
 import type { ProjectIcon } from './protocol'
 
 export type StoredIcon = { type?: unknown; name?: unknown; emoji?: unknown; text?: unknown; src?: unknown }
@@ -10,6 +10,7 @@ export type StoredIcon = { type?: unknown; name?: unknown; emoji?: unknown; text
 // Where Orca takes a picture from that is not stored in it: a GitHub avatar, or a website's icon.
 const PICTURE_HOSTS = ['github.com', 'www.google.com']
 const FETCH_TIMEOUT_MS = 10_000
+const DAY_MS = 24 * 60 * 60 * 1000
 
 const text = (value: unknown, longest: number): string | null => (typeof value === 'string' && value.trim() && value.trim().length <= longest ? value.trim() : null)
 
@@ -22,8 +23,12 @@ function pictureSource(icon: StoredIcon | null | undefined): string | null {
   return url?.protocol === 'https:' && PICTURE_HOSTS.includes(url.host) ? url.href : null
 }
 
+// An avatar can change at the same address, so a picture kept by address gets a new version each day.
+const pictureVersion = (source: string, now: number): string =>
+  createHash('sha256').update(source.startsWith('data:') ? source : `${source} ${Math.floor(now / DAY_MS)}`).digest('hex').slice(0, 12)
+
 /** The icon as the panel gets it, or null without one it can show. */
-export function projectIcon(icon: StoredIcon | null | undefined): ProjectIcon | null {
+export function projectIcon(icon: StoredIcon | null | undefined, now = Date.now()): ProjectIcon | null {
   const symbol = icon?.type === 'lucide' && text(icon.name, 40)
   const emoji = icon?.type === 'emoji' && text(icon.emoji, 16)
   const letters = icon?.type === 'letters' && text(icon.text, 32)
@@ -31,7 +36,7 @@ export function projectIcon(icon: StoredIcon | null | undefined): ProjectIcon | 
   return symbol ? { type: 'symbol', name: symbol }
     : emoji ? { type: 'emoji', emoji }
     : letters ? { type: 'letters', text: letters }
-    : picture ? { type: 'picture', version: createHash('sha256').update(picture).digest('hex').slice(0, 12) }
+    : picture ? { type: 'picture', version: pictureVersion(picture, now) }
     : null
 }
 

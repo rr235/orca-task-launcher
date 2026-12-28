@@ -19,12 +19,14 @@ const CANDIDATES = {
 } as const
 
 const DEFAULT_TIMEOUT_MS = 15000
+// The worker has no locale either, and without one lsof writes `Café` as `Caf\xc3\xa9`.
+const LSOF_ENV = { ...process.env, LC_CTYPE: process.platform === 'darwin' ? 'UTF-8' : 'C.UTF-8' }
 
 export type Tool = keyof typeof CANDIDATES
 
-function exec(file: string, args: string[], timeout: number): Promise<string> {
+function exec(file: string, args: string[], timeout: number, env = process.env): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (error: Error | null, stdout: string, stderr: string) => {
+    execFile(file, args, { env, timeout, maxBuffer: 32 * 1024 * 1024 }, (error: Error | null, stdout: string, stderr: string) => {
       if (error) {
         const notFound = (error as { code?: string }).code === 'ENOENT'
         reject(Object.assign(new Error(stderr.trim() || error.message), { notFound, timedOut: Boolean((error as { killed?: boolean }).killed) }))
@@ -40,7 +42,7 @@ export async function run(tool: Tool, args: string[], timeout = DEFAULT_TIMEOUT_
   let lastError: unknown = new Error(`${tool} was not found`)
   for (const file of CANDIDATES[tool]) {
     try {
-      return await exec(file, args, timeout)
+      return await exec(file, args, timeout, tool === 'lsof' ? LSOF_ENV : undefined)
     } catch (error) {
       lastError = error
       if (!(error as { notFound?: boolean }).notFound) {

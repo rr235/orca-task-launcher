@@ -15,7 +15,7 @@
     "alt": "Task Launcher: the Orca side panel in a dark and a light theme, with a prompt template and open GitHub issues"
   },
   "engines": {
-    "orca": ">=1.4.248"
+    "orca": ">=1.4.268"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -42,8 +42,7 @@
         "id": "issues",
         "title": "Task Launcher",
         "icon": "rocket",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "src/panel/index.html"
       }
     ]
   }
