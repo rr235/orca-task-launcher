@@ -1,4 +1,4 @@
-// Runs the `orca` and `gh` CLIs as the same user. The worker starts under the Orca app, without the
+// Runs the `orca` and `gh` CLIs, `lsof` and `ps` as the same user. The worker starts under the Orca app, without the
 // login shell's PATH, so each tool is tried at its usual install locations too.
 import { execFile } from 'node:child_process'
 import process from 'node:process'
@@ -12,16 +12,21 @@ const ORCA_CLI = process.env.ORCA_CLI_COMMAND
 
 const CANDIDATES = {
   orca: ORCA_CLI,
-  gh: ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
+  gh: ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh'],
+  // lsof and ps find the terminal a workflow's server runs in.
+  lsof: ['lsof', '/usr/sbin/lsof', '/usr/bin/lsof'],
+  ps: ['ps', '/bin/ps', '/usr/bin/ps']
 } as const
 
 const DEFAULT_TIMEOUT_MS = 15000
+// The worker has no locale either, and without one lsof writes `Café` as `Caf\xc3\xa9`.
+const LSOF_ENV = { ...process.env, LC_CTYPE: process.platform === 'darwin' ? 'UTF-8' : 'C.UTF-8' }
 
 export type Tool = keyof typeof CANDIDATES
 
-function exec(file: string, args: string[], timeout: number): Promise<string> {
+function exec(file: string, args: string[], timeout: number, env = process.env): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (error: Error | null, stdout: string, stderr: string) => {
+    execFile(file, args, { env, timeout, maxBuffer: 32 * 1024 * 1024 }, (error: Error | null, stdout: string, stderr: string) => {
       if (error) {
         const notFound = (error as { code?: string }).code === 'ENOENT'
         reject(Object.assign(new Error(stderr.trim() || error.message), { notFound, timedOut: Boolean((error as { killed?: boolean }).killed) }))
@@ -37,7 +42,7 @@ export async function run(tool: Tool, args: string[], timeout = DEFAULT_TIMEOUT_
   let lastError: unknown = new Error(`${tool} was not found`)
   for (const file of CANDIDATES[tool]) {
     try {
-      return await exec(file, args, timeout)
+      return await exec(file, args, timeout, tool === 'lsof' ? LSOF_ENV : undefined)
     } catch (error) {
       lastError = error
       if (!(error as { notFound?: boolean }).notFound) {
