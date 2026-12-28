@@ -1,0 +1,273 @@
+// The Workflows side of the panel's state: the saved workflows with their run states, and the
+// form or the manage view open over the list.
+import type { OrcaFrameApi } from 'orca/frame'
+import type { WorkflowLayout, WorkflowProject, WorkflowStatus } from '../protocol'
+import type { Tone } from '../tones'
+import { layoutOf, normalUrl } from '../workflows/shared'
+import type { LocalStore } from './store'
+
+// A workflow with an address is watched by its port, at a slower pace than one whose command just runs and ends.
+const POLL_MS = 15000
+const FAST_POLL_MS = 2000
+// How many quick checks a start gets to show as running before the row offers Run again.
+const START_CHECKS = 10
+
+export type Draft = { id?: string; name: string; color?: Tone; projectId: string; steps: string[]; url: string; layout: WorkflowLayout; newTab: boolean }
+export type Mode = 'list' | 'manage' | 'edit'
+
+export type WorkflowState = {
+  /** Null until the first answer. */
+  list: WorkflowStatus[] | null
+  projects: WorkflowProject[]
+  error: string | null
+  open: Set<string>
+  pending: Record<string, 'start' | 'stop'>
+  mode: Mode
+  draft: Draft | null
+  formError: string | null
+  saving: boolean
+}
+
+const LOAD_FAILED = 'Could not load the commands.'
+const SAVED_KEY = 'workflows'
+type Saved = Pick<WorkflowState, 'list' | 'projects' | 'mode' | 'draft'>
+
+/** What is missing before the form can be saved, or null. */
+export function draftProblem(draft: Draft): string | null {
+  if (!draft.projectId) {
+    return 'Choose a project.'
+  }
+  if (!draft.name.trim()) {
+    return 'Enter a command name.'
+  }
+  if (!draft.steps.some((step) => step.trim())) {
+    return 'Enter at least one step.'
+  }
+  // The address is optional: empty, it is read from the server's output at the next Run.
+  return !draft.url.trim() || normalUrl(draft.url) ? null : 'Enter a web address such as localhost:3000.'
+}
+
+/** What the worker said is wrong with a save; Orca puts the plugin and the request before it. */
+function problemOf(error: unknown, fallback: string): string {
+  const { code, message } = error as { code?: string; message?: string }
+  return code === 'invalid_params' && message ? message.replace(/^.*? with invalid_params: /, '') : fallback
+}
+
+type WorkflowDeps = {
+  orca: Pick<OrcaFrameApi, 'plugin'>
+  local: LocalStore
+  changed: () => void
+  /** Keeps the selected project while a request brings a terminal to the front. */
+  keepProject: <T>(request: Promise<T>) => Promise<T>
+}
+
+export function workflowStore({ orca, local, changed, keepProject }: WorkflowDeps) {
+  const saved = local.get(SAVED_KEY) as Saved | null
+  const state: WorkflowState = {
+    list: saved?.list ?? null,
+    projects: saved?.projects ?? [],
+    error: null,
+    open: new Set(),
+    pending: {},
+    mode: saved?.mode ?? 'list',
+    draft: saved?.draft ?? null,
+    formError: null,
+    saving: false
+  }
+  let disposed = false
+  let loadedAt = 0
+  let reading: Promise<void> | null = null
+
+  // An unsaved form is kept too: Orca closes the page whenever another sidebar tab shows.
+  function commit(change: Partial<WorkflowState> = {}): void {
+    Object.assign(state, change)
+    const { list, projects, mode, draft } = state
+    local.set(SAVED_KEY, { list, projects, mode, draft } satisfies Saved)
+    changed()
+  }
+
+  async function read(): Promise<void> {
+    try {
+      const { workflows, projects } = await orca.plugin.request('workflows.load', undefined, { timeoutMs: 60000 })
+      if (!disposed) {
+        // What a Run or a save reported stays until the next one: this read says nothing about it.
+        commit({ list: workflows, projects, error: state.error === LOAD_FAILED ? null : state.error })
+      }
+    } catch {
+      if (!disposed) {
+        commit({ error: LOAD_FAILED })
+      }
+    }
+    loadedAt = Date.now()
+  }
+
+  /** Reads the run states; callers that ask while a read runs share it. */
+  const load = (): Promise<void> => (reading ??= read().finally(() => (reading = null)))
+  /** A read that starts now, so it shows what just changed. */
+  const reload = async (): Promise<void> => {
+    await reading
+    await load()
+  }
+
+  async function start(id: string, wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<void> {
+    const name = state.list?.find((w) => w.id === id)?.name
+    if (state.pending[id]) {
+      return
+    }
+    state.pending[id] = 'start'
+    state.error = null
+    changed()
+    try {
+      await keepProject(orca.plugin.request('workflow.start', { id }, { timeoutMs: 60000 }))
+      for (let i = 0; i < START_CHECKS && !disposed; i++) {
+        await reload()
+        if (state.list?.find((w) => w.id === id)?.up !== false) {
+          break
+        }
+        await wait(1000)
+      }
+    } catch {
+      state.error = `Could not run ${name}.`
+    }
+    delete state.pending[id]
+    changed()
+  }
+
+  async function stop(id: string): Promise<void> {
+    const name = state.list?.find((w) => w.id === id)?.name
+    if (state.pending[id]) {
+      return
+    }
+    state.pending[id] = 'stop'
+    state.error = null
+    changed()
+    let failed = false
+    try {
+      await orca.plugin.request('workflow.stop', { id }, { timeoutMs: 60000 })
+    } catch {
+      failed = true
+    }
+    await reload()
+    delete state.pending[id]
+    if (failed) {
+      state.error = `Could not stop ${name}.`
+    }
+    changed()
+  }
+
+  /** Brings a running workflow's terminal to the front. */
+  async function show(id: string): Promise<void> {
+    // The worker shows the terminal of a workflow that already runs instead of running it again.
+    await keepProject(orca.plugin.request('workflow.start', { id }, { timeoutMs: 60000 })).catch(() => commit({ error: 'Could not show the terminal.' }))
+  }
+
+  /** Opens the form for a workflow, or for a new one in `projectId`. */
+  function edit(id: string | null, projectId = ''): void {
+    const w = state.list?.find((item) => item.id === id)
+    const runnable = (project: string) => (state.projects.some((p) => p.id === project && p.path) ? project : '')
+    commit({
+      mode: 'edit',
+      formError: null,
+      draft: w
+        ? { id: w.id, name: w.name, color: w.color, projectId: w.projectId, steps: [...w.steps], url: w.url ?? '', layout: layoutOf(w), newTab: Boolean(w.newTab) }
+        : { name: '', projectId: runnable(projectId), steps: [''], url: '', layout: 'side-by-side', newTab: false }
+    })
+  }
+
+  function editDraft(change: Partial<Draft>): void {
+    if (state.draft) {
+      commit({ draft: { ...state.draft, ...change }, formError: null })
+    }
+  }
+
+  /** Gives a saved workflow another colour, shown at once and then saved. */
+  async function setColor(id: string, color: Tone): Promise<void> {
+    const w = state.list?.find((item) => item.id === id)
+    if (!w || (w.color ?? 'gray') === color) {
+      return
+    }
+    const { name, steps, projectId } = w
+    commit({ list: (state.list ?? []).map((item) => (item.id === id ? { ...item, color } : item)), error: null })
+    const problem = await orca.plugin.request('workflow.save', { id, name, steps, projectId, color }).then(() => null, (error) => problemOf(error, `Could not save the colour of ${name}.`))
+    // A read that was under way may have put the old colour back.
+    await reload()
+    if (problem) {
+      commit({ error: problem })
+    }
+  }
+
+  /** Closes the form without saving, back to the view it opened from: Edit is in the manage view, New in the list. */
+  function close(): void {
+    commit({ mode: state.draft?.id ? 'manage' : 'list', draft: null, formError: null })
+  }
+
+  async function submit(request: () => Promise<unknown>, fallback: string): Promise<void> {
+    if (state.saving) {
+      return
+    }
+    commit({ saving: true, formError: null })
+    try {
+      await request()
+      close()
+    } catch (error) {
+      state.formError = problemOf(error, fallback)
+    }
+    commit({ saving: false })
+    await reload()
+  }
+
+  async function save(): Promise<void> {
+    if (state.draft) {
+      const draft = state.draft
+      const problem = draftProblem(draft)
+      if (problem) {
+        commit({ formError: problem })
+        return
+      }
+      await submit(() => orca.plugin.request('workflow.save', draft), `Could not save ${draft.name.trim()}.`)
+    }
+  }
+
+  async function remove(): Promise<void> {
+    const id = state.draft?.id
+    if (id) {
+      await submit(() => orca.plugin.request('workflow.delete', { id }), 'Could not delete the command.')
+    }
+  }
+
+  /** Moves a workflow to a place in the whole list, shown at once and then saved. */
+  async function move(id: string, to: number): Promise<void> {
+    const list = [...(state.list ?? [])]
+    const from = list.findIndex((w) => w.id === id)
+    if (from < 0 || to < 0 || to >= list.length || to === from) {
+      return
+    }
+    list.splice(to, 0, ...list.splice(from, 1))
+    commit({ list, error: null })
+    const saved = await orca.plugin.request('workflows.reorder', { ids: list.map((w) => w.id) }).then(() => true, () => false)
+    // A read that was under way may have put the old order back.
+    await reload()
+    if (!saved) {
+      commit({ error: 'Could not save the order.' })
+    }
+  }
+
+  /** Watches the run states: closely while the commands show, slowly while one runs, not at all otherwise. */
+  function run(shown: () => boolean): () => void {
+    void load()
+    const timer = setInterval(() => {
+      const list = state.list ?? []
+      const running = list.some((w) => w.up)
+      const every = shown() && list.some((w) => w.up && !w.url) ? FAST_POLL_MS : POLL_MS
+      if ((shown() || running) && Date.now() - loadedAt >= every) {
+        void load()
+      }
+    }, FAST_POLL_MS)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+    }
+  }
+
+  return { state, run, load: reload, start, stop, show, edit, editDraft, setColor, close, save, remove, move, set: commit }
+}
