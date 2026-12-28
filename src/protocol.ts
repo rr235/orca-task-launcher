@@ -2,7 +2,7 @@
 
 import type { Tone } from './tones'
 
-/** The icon the project has in Orca. `version` changes when the picture does; `project.picture` has the picture itself. */
+/** The icon the project has in Orca. `version` changes when the picture does, and daily for one kept by address; `project.picture` has the picture itself. */
 export type ProjectIcon = { type: 'symbol'; name: string } | { type: 'emoji'; emoji: string } | { type: 'letters'; text: string } | { type: 'picture'; version: string }
 /** An Orca project backed by a GitHub repo: `id` is Orca's project id, `repo` is `owner/name`. */
 export type ProjectRef = { id: string; repo: string; name: string; /** The project's colour in Orca, as `#rrggbb`. */ color?: string; icon?: ProjectIcon }
@@ -37,7 +37,8 @@ export type BoardFields = {
 }
 /**
  * An agent session: `key` is its Orca pane, `title` its name as Orca shows it, `chat` whether it runs in a chat tab,
- * `working` whether the agent is mid-turn, and `subagents` the sessions it started that are still working.
+ * `working` whether the agent is mid-turn, `waiting` whether it needs the person, such as for a permission, and
+ * `subagents` the sessions it started that still do either.
  */
 export type AgentSession = {
   key: string
@@ -45,6 +46,7 @@ export type AgentSession = {
   agent: string | null
   chat: boolean
   working: boolean
+  waiting?: boolean
   /** Missing in lists cached before subagents were tracked. */
   subagents?: AgentSession[]
 }
@@ -58,6 +60,35 @@ export type Session = {
   working?: boolean
   /** A working session's pane, including one hidden beneath a waiting parent, or null when none is open. Missing in older cached lists. */
   workingKey?: string | null
+}
+
+/** Any agent session open in Orca, with its workspace and project, whether an issue started it or not. */
+export type OpenSession = {
+  key: string
+  worktreeId: string
+  title: string
+  agent: string | null
+  state: 'working' | 'waiting' | 'idle'
+  /** The sessions it started that still work or wait for the person. */
+  subagents: AgentSession[]
+  workspace: string
+  branch: string | null
+  /** The project's name, or that of the workspace's group, for a folder outside any project. */
+  project: string
+  /** The GitHub issue its worktree is linked to. */
+  issue: number | null
+  /** Whether it runs in the workspace of one of Orca's bots. */
+  bot: boolean
+  /** Whether opening it can land on another tab: a chat Orca cannot focus, in a workspace with more tabs open. */
+  otherTabs: boolean
+}
+
+/** One of Orca's bots, by its own workspace. */
+export type Bot = {
+  worktreeId: string
+  name: string
+  /** Changes when its picture does; null for a bot without one. */
+  picture: string | null
 }
 
 /** What the panel shows: the chosen project, by default the focused workspace's, its open issues and their worktrees. */
@@ -118,9 +149,10 @@ declare module 'orca' {
   interface PluginRequests {
     /**
      * The project of the worktree selected in the sidebar, fast: no GitHub call. `sessions` are the issue
-     * sessions of `projectId`, the project the panel shows, or of the selected project without one.
+     * sessions of `projectId`, the project the panel shows, or of the selected project without one, and
+     * `open` is every agent session open in Orca, in any project.
      */
-    'project.active': { input: { projectId?: string }; output: { project: ProjectRef | null; sessions: Record<number, Session> } }
+    'project.active': { input: { projectId?: string }; output: { project: ProjectRef | null; sessions: Record<number, Session>; open: OpenSession[]; bots: Bot[] } }
     /** The Orca projects backed by GitHub repos, for the project dropdown, in Orca's order. */
     'projects.list': { output: ProjectRef[] }
     /** The picture a project has as its icon in Orca, as a data URL; null without one. */
@@ -133,10 +165,14 @@ declare module 'orca' {
     'issue.start': { input: { projectId: string; repo: string; issue: Issue }; output: null }
     /** Shows the worktree, then brings the session's tab to the front where Orca allows it. */
     'session.focus': { input: { worktreeId: string; key: string }; output: null }
+    /** The bot's picture as a data URL, or null without one. */
+    'bot.picture': { input: { worktreeId: string }; output: string | null }
     /** The workflows with their run states, and the projects one can run in. */
     'workflows.load': { output: WorkflowList }
     /** Runs the workflow in its open terminal, else in a new one; when it already runs, shows its terminal. */
     'workflow.start': { input: { id: string }; output: null }
+    /** Shows the workflow's open terminal, and never runs its command. */
+    'workflow.show': { input: { id: string }; output: null }
     /** Closes the workflow's terminal. */
     'workflow.stop': { input: { id: string }; output: null }
     /** Adds a workflow, or changes the one with this `id`. While it runs, its steps and project stay. */

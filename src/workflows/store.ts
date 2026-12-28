@@ -3,7 +3,7 @@
 // concurrent requests never overwrite each other.
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { Workflow } from '../protocol'
-import { storedWorkflows } from './rules'
+import { invalid, storedWorkflows } from './rules'
 
 // The workflows, as the person last saved them.
 const WORKFLOWS_KEY = 'workflows'
@@ -13,8 +13,6 @@ export type Handles = Record<string, string>
 // Workflow id -> where the output of its latest start begins (null: read the tail), until it prints its address.
 const STARTS_KEY = 'workflowStarts'
 export type Starts = Record<string, string | null>
-
-export type WorkflowStore = ReturnType<typeof workflowStore>
 
 export function workflowStore(storage: OrcaWorkerApi['storage']) {
   async function record<T>(key: string): Promise<Record<string, T>> {
@@ -40,7 +38,7 @@ export function workflowStore(storage: OrcaWorkerApi['storage']) {
   async function workflow(id: string): Promise<Workflow> {
     const found = (await workflows()).find((a) => a.id === id)
     if (!found) {
-      throw Object.assign(new Error(`Unknown command ${id}`), { code: 'invalid_params' })
+      throw invalid(`Unknown command ${id}`)
     }
     return found
   }
@@ -67,6 +65,17 @@ export function workflowStore(storage: OrcaWorkerApi['storage']) {
       const current = await starts()
       if (ids.some((id) => id in current)) {
         await storage.set(STARTS_KEY, Object.fromEntries(Object.entries(current).filter(([id]) => !ids.includes(id))))
+      }
+    })
+  }
+
+  /** Forgets each start whose mark is still the cursor it was read from, not one a newer start set. */
+  async function settleStarts(read: ReadonlyMap<string, string | null>): Promise<void> {
+    await write(async () => {
+      const current = await starts()
+      const left = Object.entries(current).filter(([id, cursor]) => read.get(id) !== cursor)
+      if (left.length < Object.keys(current).length) {
+        await storage.set(STARTS_KEY, Object.fromEntries(left))
       }
     })
   }
@@ -111,5 +120,5 @@ export function workflowStore(storage: OrcaWorkerApi['storage']) {
     await forgetStarts([id])
   }
 
-  return { workflows, workflow, change, handles, starts, markStart, forgetStarts, moveStarts, saveWatched, setHandle, forgetTerminal }
+  return { workflows, workflow, change, handles, starts, markStart, forgetStarts, settleStarts, moveStarts, saveWatched, setHandle, forgetTerminal }
 }

@@ -1,11 +1,12 @@
 // The ownership policy uses observed values directly, without recreating the process probe.
 import { assert, test } from 'orca/testing'
-import { workflowTerminals, commandRunning, foregroundCommands, neighbourTerminal, runState, runStates, startStep, terminalTitle } from './rules'
+import { workflowTerminals, neighbourTerminal, runState, runStates, startStep, terminalTitle } from './rules'
 import type { RunObservation } from './rules'
+import { liveTerminals } from './terminals'
 
 const KB = { id: 'kb', name: 'Knowledge Base', path: '/c/kb', url: 'http://localhost:3410' }
 const KNOWN = { kb: 'term_kb' }
-const terminalList = (...rows: object[]) => JSON.stringify({ result: { terminals: rows } })
+const terminalList = (...rows: object[]) => liveTerminals(JSON.stringify({ result: { terminals: rows } }), new Set())
 const KB_TERMINAL = { handle: 'term_kb', title: 'bun', worktreePath: '/c/kb', tabId: 'tab1', leafId: 'leaf1', connected: true }
 const STOPPED: RunObservation = { serving: null, inFolder: false, commandRunning: false }
 const SERVING: RunObservation = { serving: 'term_kb', inFolder: true, commandRunning: true }
@@ -15,7 +16,7 @@ test('finds the watched terminal by handle or title and remembers when it closed
   assert.deepEqual(workflowTerminals([KB], terminalList(), KNOWN), { kb: null })
   assert.deepEqual(workflowTerminals([KB], terminalList({ ...KB_TERMINAL, connected: false }), KNOWN), { kb: null })
   assert.deepEqual(workflowTerminals([KB], terminalList({ ...KB_TERMINAL, worktreePath: '/c/x' }), KNOWN), { kb: null })
-  const reissued = { ...KB_TERMINAL, handle: 'term_new', title: terminalTitle(KB) }
+  const reissued = { ...KB_TERMINAL, handle: 'term_new', title: terminalTitle({ ...KB, name: 'Named before' }) }
   assert.deepEqual(workflowTerminals([KB], terminalList(reissued), KNOWN), { kb: 'term_new' })
   assert.equal(terminalTitle(KB), '⚡ Knowledge Base (kb)', 'running terminals are found by this title')
   assert.deepEqual(workflowTerminals([{ ...KB, id: 'kb2' }], terminalList(reissued), {}), {}, 'duplicate names never share a terminal')
@@ -100,14 +101,4 @@ test('before a URL is known, only a foreground command in its live terminal runs
   assert.deepEqual(runState(unknown, KNOWN, SERVING), { up: true, terminal: 'term_kb' })
   assert.deepEqual(runState(unknown, KNOWN, STOPPED), { up: false, terminal: 'term_kb' })
   assert.deepEqual(runState(unknown, { kb: null }, SERVING), { up: false, terminal: null })
-})
-
-test('reads foreground commands from the process list, excluding shells and prompt helpers', () => {
-  const list = ['68562 ttys001 S+ bun', '64961 ttys001 S /u/.cache/gitstatus/gitstatusd', '64434 ttys001 S+ -zsh', '700 ?? Ss+ node'].join('\n')
-  assert.deepEqual(foregroundCommands(list), [68562], 'not a background helper, a shell or a daemon')
-  const variables = new Map([[68562, { paneKey: 'tab1:leaf1', handle: 'term_kb' }]])
-  assert.equal(commandRunning(variables, 'tab1:leaf1', 'term_x'), true, 'by pane')
-  assert.equal(commandRunning(variables, null, 'term_kb'), true, 'by handle')
-  assert.equal(commandRunning(variables, 'tab1:leaf10', 'term_other'), false)
-  assert.equal(commandRunning(new Map(), 'tab1:leaf1', 'term_kb'), false)
 })
