@@ -6,7 +6,7 @@ import { liveTerminals } from './terminals'
 
 const KB = { id: 'kb', name: 'Knowledge Base', path: '/c/kb', url: 'http://localhost:3410' }
 const KNOWN = { kb: 'term_kb' }
-const terminalList = (...rows: object[]) => liveTerminals(JSON.stringify({ result: { terminals: rows } }))
+const terminalList = (...rows: object[]) => liveTerminals(JSON.stringify({ result: { terminals: rows } }), new Set())
 const KB_TERMINAL = { handle: 'term_kb', title: 'bun', worktreePath: '/c/kb', tabId: 'tab1', leafId: 'leaf1', connected: true }
 const STOPPED: RunObservation = { serving: null, inFolder: false, commandRunning: false }
 const SERVING: RunObservation = { serving: 'term_kb', inFolder: true, commandRunning: true }

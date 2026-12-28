@@ -3,11 +3,14 @@ import type { OrcaVariables, ProcessParent } from './processes'
 
 export type TerminalRow = { handle?: string; title?: string | null; paneTitle?: string | null; connected?: boolean; tabId?: string; leafId?: string; worktreePath?: string }
 
-/** The live terminals of `orca terminal list --json`, in Orca's order. */
-export const liveTerminals = (json: string): TerminalRow[] =>
-  ((JSON.parse(json) as { result?: { terminals?: TerminalRow[] } }).result?.terminals ?? []).filter((t) => t.connected !== false)
-
 const paneOf = (t: TerminalRow): string | null => (t.tabId && t.leafId ? `${t.tabId}:${t.leafId}` : null)
+
+/**
+ * The live terminals of `orca terminal list --json`, in Orca's order, without the panes `agents` run in: no
+ * workflow is ever watched in an agent's terminal, so Run never types into one and Stop never closes one.
+ */
+export const liveTerminals = (json: string, agents: ReadonlySet<string>): TerminalRow[] =>
+  ((JSON.parse(json) as { result?: { terminals?: TerminalRow[] } }).result?.terminals ?? []).filter((t) => t.connected !== false && !agents.has(paneOf(t) ?? ''))
 
 /**
  * The live terminal whose title ends in `mark` in the workflow's checkout, other than the `taken` ones. A pane's own title wins over `title`, which can be that of the tab
@@ -24,11 +27,11 @@ export function lastTerminalOf(terminals: readonly TerminalRow[], handles: Reado
 
 /**
  * The live terminal of a process's Orca environment: by its pane, which outlives a reissued handle,
- * else by its handle. An agent's terminal is never one, so Stop never closes an agent.
+ * else by its handle.
  */
-export function terminalOfProcess(terminals: readonly TerminalRow[], paneKey: string | null, handle: string | null, agents: ReadonlySet<string>): string | null {
+export function terminalOfProcess(terminals: readonly TerminalRow[], paneKey: string | null, handle: string | null): string | null {
   const found = (paneKey ? terminals.find((t) => paneOf(t) === paneKey) : undefined) ?? (handle ? terminals.find((t) => t.handle === handle) : undefined)
-  return found && !agents.has(paneOf(found) ?? '') ? (found.handle ?? null) : null
+  return found?.handle ?? null
 }
 
 // How far up from a server's process to look for the terminal it runs in.
@@ -42,8 +45,7 @@ const MAX_ANCESTORS = 12
 export async function terminalServing(
   pids: readonly number[],
   processOf: (pid: number) => Promise<(ProcessParent & OrcaVariables) | null>,
-  terminals: readonly TerminalRow[],
-  agents: ReadonlySet<string>
+  terminals: readonly TerminalRow[]
 ): Promise<string | null> {
   let serving: string | null = null
   for (const pid of pids) {
@@ -56,7 +58,7 @@ export async function terminalServing(
       }
       if (found.paneKey || found.handle) {
         // The nearest Orca environment decides: an outer one belongs to a terminal that is not serving.
-        terminal = terminalOfProcess(terminals, found.paneKey, found.handle, agents)
+        terminal = terminalOfProcess(terminals, found.paneKey, found.handle)
         break
       }
       current = found.ppid

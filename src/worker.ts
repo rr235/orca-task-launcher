@@ -32,7 +32,7 @@ import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type Proje
 import { openTabCounts } from './open-tabs'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
 import { installedAgents, readDefaultAgent } from './settings'
-import { listWorkspaces, workflowProjects } from './workflows/commands'
+import { workflowProjects } from './workflows/commands'
 import { workflowRunner } from './workflows/run'
 
 const CREATE_TIMEOUT_MS = 110000
@@ -199,8 +199,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   const workflows = workflowRunner(orca)
   orca.panels.handle('workflows.load', async () => {
-    const [output, projects, workspacesJson] = await Promise.all([workflows.read(), workflowProjects(), listWorkspaces()])
-    return { workflows: await workflows.statuses(output, workspacesJson), projects }
+    const [list, projects] = await Promise.all([workflows.load(), workflowProjects()])
+    return { workflows: list, projects }
   })
   orca.panels.handle('workflow.start', ({ id }) => workflows.start(id))
   orca.panels.handle('workflow.stop', ({ id }) => workflows.stop(id))

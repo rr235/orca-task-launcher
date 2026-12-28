@@ -75,27 +75,24 @@ export function portOf(url: string | null): number | null {
 
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]|(?:[a-z0-9-]+\.)+localhost):\d+[^\s'"<>)\]]*/gi
 
+/** An address in a server's output, and whether its line says `Local`, as Vite and Next.js print their own. */
+export type PrintedUrl = { url: string; local: boolean }
+
 /**
- * The address a dev server printed as it started: the last one on a line that says `Local` (Vite and
- * Next.js print it so), else the last local address, since a command that starts other services
- * first prints theirs earlier. The last, so a rerun in the same terminal wins over the run before.
+ * The local addresses in a server's output, the likeliest its own first: those on a `Local` line, the last
+ * before the ones of earlier runs, then one for each other port, the newest port first, as a command that
+ * starts other services first prints theirs earlier and a server's log keeps repeating the ones it knows.
  * `0.0.0.0` opens as `localhost`; a trailing slash or full stop is dropped.
  */
-export function printedUrl(lines: readonly string[]): string | null {
-  let local: string | null = null
-  let last: string | null = null
-  for (const line of lines) {
-    const found = line.match(LOCAL_URL)
-    if (!found) {
-      continue
-    }
-    last = found[0]
-    if (/\blocal\b/i.test(line)) {
-      local = found[0]
-    }
-  }
-  const url = local ?? last
-  return url ? normalUrl(tidy(url)) : null
+export function printedUrls(lines: readonly string[]): PrintedUrl[] {
+  const printed = lines.flatMap((line) => {
+    const found = line.match(LOCAL_URL)?.[0]
+    const url = found ? normalUrl(tidy(found)) : null
+    return url ? [{ url, local: /\blocal\b/i.test(line) }] : []
+  })
+  const others = new Map(printed.filter((p) => !p.local).reverse().map((p) => [portOf(p.url), p]))
+  const newest = printed.filter((p) => others.get(portOf(p.url)) === p).reverse()
+  return [...printed.filter((p) => p.local).reverse(), ...newest]
 }
 
 const tidy = (url: string) => url.replace('://0.0.0.0', '://localhost').replace(/[/.,;:]+$/, '')
@@ -111,7 +108,8 @@ export function storedWorkflows(value: unknown): Workflow[] {
   )
 }
 
-const invalid = (message: string) => Object.assign(new Error(message), { code: 'invalid_params' })
+/** What the panel shows a person who asked for something that cannot be. */
+export const invalid = (message: string) => Object.assign(new Error(message), { code: 'invalid_params' })
 
 /**
  * The list with `input` added, or replacing the workflow with its id. A typed `url` is the address
@@ -176,15 +174,6 @@ export function runningProblem(workflow: Workflow, next: Workflow | undefined): 
     return `Stop ${workflow.name} before changing its steps or project.`
   }
   return null
-}
-
-/**
- * The address to keep once a start printed `printed`: the stored one while the port is the same,
- * since an address typed before typed ones were marked (such as `demo.localhost:3100` for a server
- * printing `localhost:3100`) looks like a printed one; the printed one when the port moved.
- */
-export function relearnedUrl(stored: string | null, printed: string): string {
-  return stored && portOf(stored) !== null && portOf(stored) === portOf(printed) ? stored : printed
 }
 
 /** Observations of a workflow's listener and foreground command, read by the worker. */

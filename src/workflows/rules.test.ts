@@ -1,8 +1,10 @@
 import { assert, test } from 'orca/testing'
 import { execFileSync } from 'node:child_process'
 import type { Workflow, WorkflowProject } from '../protocol'
-import { portOf, printedUrl, relearnedUrl, runningProblem, saveWorkflow, storedWorkflows } from './rules'
+import { portOf, printedUrls, runningProblem, saveWorkflow, storedWorkflows } from './rules'
 import { normalUrl, rerunCommand, runCommand } from './shared'
+
+const printedUrl = (lines: string[]) => printedUrls(lines)[0]?.url ?? null
 
 test('finds the address a dev server printed, preferring its Local line', () => {
   // Vite, after another service printed its own address first.
@@ -13,11 +15,8 @@ test('finds the address a dev server printed, preferring its Local line', () => 
   assert.equal(printedUrl(['Local: http://tenant.app.localhost:3000/']), 'http://tenant.app.localhost:3000')
   // A rerun in the same terminal: its Local line comes last.
   assert.equal(printedUrl(['  ➜  Local:   http://localhost:3410/', 'stopped', '  ➜  Local:   http://localhost:3411/']), 'http://localhost:3411')
-  // A start's printed address replaces the stored one only when the port moved.
-  assert.equal(relearnedUrl('http://demo.localhost:3100', 'http://localhost:3100'), 'http://demo.localhost:3100')
-  assert.equal(relearnedUrl('http://127.0.0.1:3410/concepts', 'http://localhost:3410'), 'http://127.0.0.1:3410/concepts')
-  assert.equal(relearnedUrl('http://localhost:3410', 'http://localhost:3411'), 'http://localhost:3411', 'the port was taken, so it moved')
-  assert.equal(relearnedUrl(null, 'http://localhost:5173'), 'http://localhost:5173')
+  // Another service first, then its own, whose log names the other one again.
+  assert.deepEqual(printedUrls(['api on http://localhost:39417', 'web on http://localhost:39418', 'GET http://localhost:39418/a', 'proxy to http://localhost:39417']).map((p) => p.url), ['http://localhost:39418', 'http://localhost:39417'])
   assert.equal(portOf('http://demo.localhost:3100'), 3100)
   assert.equal(portOf('https://example.com:3100'), null, 'a remote address is never probed on localhost')
   assert.equal(portOf(null), null)

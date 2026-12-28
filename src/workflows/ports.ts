@@ -83,7 +83,7 @@ async function variablesOf(log: Log, pids: readonly number[]): Promise<Map<numbe
 }
 
 /** The Orca terminal the listeners on a port were started in, as `terminalServing` in src/workflows/terminals.ts finds it. */
-async function servingTerminal(log: Log, pids: readonly number[], terminals: readonly TerminalRow[], agents: ReadonlySet<string>): Promise<string | null> {
+async function servingTerminal(log: Log, pids: readonly number[], terminals: readonly TerminalRow[]): Promise<string | null> {
   const processOf = async (pid: number) => {
     let parent
     try {
@@ -96,11 +96,11 @@ async function servingTerminal(log: Log, pids: readonly number[], terminals: rea
     const variables = parent.detached ? undefined : (await variablesOf(log, [pid])).get(pid)
     return { ...parent, paneKey: variables?.paneKey ?? null, handle: variables?.handle ?? null }
   }
-  return terminalServing(pids, processOf, terminals, agents)
+  return terminalServing(pids, processOf, terminals)
 }
 
 /** Read observations separately from the terminal ownership policy in rules.ts. */
-export function probe(terminals: readonly TerminalRow[], agents: () => Promise<ReadonlySet<string>>, log: Log) {
+export function probe(terminals: readonly TerminalRow[], log: Log) {
   // One read per probe, made only when a terminal is asked about: the foreground commands by name,
   // then the Orca variables of those processes alone.
   let foreground: Promise<Map<number, OrcaVariables>> | null = null
@@ -112,20 +112,22 @@ export function probe(terminals: readonly TerminalRow[], agents: () => Promise<R
       })
       .then((list) => variablesOf(log, foregroundCommands(list))))
   const running = async (terminal: string) => commandRunning(await foregroundVariables(), paneOfTerminal(terminals, terminal), terminal)
+  /** The processes listening on the port, and the terminal they were started in. */
+  async function servers(port: number, listening = false): Promise<{ pids: number[]; serving: string | null }> {
+    const pids = listening || (await portOpen(port)) ? await listeners(log, port) : []
+    return { pids, serving: pids.length ? await servingTerminal(log, pids, terminals) : null }
+  }
   return {
     commandRunning: running,
+    servers,
     async observe(a: Workflow, own: string | null, listening = false): Promise<RunObservation> {
       const port = portOf(a.url)
-      let serving: string | null = null
-      let sameFolder = false
-      if (port && ((await portOpen(port)) || listening)) {
-        const pids = await listeners(log, port)
-        if (pids.length) {
-          serving = await servingTerminal(log, pids, terminals, await agents())
-          sameFolder = !own && serving !== null && (await inFolder(log, pids, a.path))
-        }
+      const { pids, serving } = port ? await servers(port, listening) : { pids: [], serving: null }
+      return {
+        serving,
+        inFolder: !own && serving !== null && (await inFolder(log, pids, a.path)),
+        commandRunning: !port && own !== null && (await running(own))
       }
-      return { serving, inFolder: sameFolder, commandRunning: !port && own !== null && (await running(own)) }
     }
   }
 }

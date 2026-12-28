@@ -1,29 +1,29 @@
 // Runs the workflows: their run states, start, stop, save and delete.
 import { randomUUID } from 'node:crypto'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { agentPanes, closeTerminal, createTerminal, listTerminals, listWorkspaces, readTerminal, sendToTerminal, splitTerminal, switchTerminal, titlePane } from './commands'
+import { closeTerminal, createTerminal, listTerminals, readTerminal, sendToTerminal, splitTerminal, switchTerminal, titlePane } from './commands'
 import { outputCursor, terminalTail } from './terminals'
 import type { TerminalRow } from './terminals'
 import type { Workflow, WorkflowInput, WorkflowProject, WorkflowStatus } from '../protocol'
-import { layoutOf, runCommand } from './shared'
+import { layoutOf, rerunCommand, runCommand } from './shared'
 import { probe } from './ports'
-import { workflowTerminals, neighbourTerminal, printedUrl, relearnedUrl, runningProblem, runState, runStates, saveWorkflow, startStep, terminalTitle } from './rules'
+import { invalid, workflowTerminals, neighbourTerminal, portOf, printedUrls, runningProblem, runState, runStates, saveWorkflow, startStep, terminalTitle } from './rules'
 import type { RunObservation, RunState } from './rules'
 import { workflowStore } from './store'
-import type { Handles } from './store'
 
 // How much of a workflow's terminal output is searched for the address it printed.
 const OUTPUT_LINES = '400'
+// How long a start can still print a likelier address than the one read first.
+const SETTLE_MS = 60_000
 
 /** A new workflow's id: its name in lowercase letters and digits, and a short random part. */
 const newId = (name: string) => `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workflow'}-${randomUUID().slice(0, 8)}`
 
-/** What the run states are worked out from. */
-export type WorkflowsOutput = { terminals: TerminalRow[]; known: Handles }
-
 export function workflowRunner(orca: OrcaWorkerApi) {
   const store = workflowStore(orca.storage)
   const log = (message: string) => orca.log(message)
+  // When each workflow was last started from here.
+  const startedAt = new Map<string, number>()
 
   /** Save discovered terminals, including manual starts, and retain closed associations. */
   function watchStates(list: Workflow[], terminals: TerminalRow[], observed: RunObservation[]) {
@@ -32,29 +32,39 @@ export function workflowRunner(orca: OrcaWorkerApi) {
 
   /**
    * The address each server printed in its terminal since its latest start, or ever when none is
-   * known, saved for next time. A typed address stays.
+   * known, saved for next time. Only the address of a port its own terminal serves is one: a command
+   * also prints those of other services. A typed address stays.
    */
-  async function learnUrls(list: Workflow[], terminals: Record<string, string | null>): Promise<Workflow[]> {
+  async function learnUrls(list: Workflow[], own: Record<string, string | null>, ports: ReturnType<typeof probe>): Promise<Workflow[]> {
     const started = await store.starts()
     const relearn = (a: Workflow) => !(a.urlTyped && a.url) && (!a.url || a.id in started)
-    const learned = new Map<string, string>()
+    const learned = new Map<string, { from: string | null; url: string }>()
+    // The starts that will print no likelier address, with the cursor each was read from.
+    const settled = new Map<string, string | null>()
     // Workflow id -> the cursor read from and where that page ended, when it held no address.
     const paged = new Map<string, [string, string]>()
     await Promise.all(
       list.map(async (a) => {
-        const terminal = terminals[a.id]
+        const terminal = own[a.id]
         if (!terminal || !relearn(a)) {
           return
         }
-        const cursor = started[a.id]
+        const cursor = started[a.id] ?? null
         try {
           const json = await readTerminal(terminal, OUTPUT_LINES, cursor)
-          const url = printedUrl(terminalTail(json))
+          const printed = printedUrls(terminalTail(json))
           const next = cursor ? outputCursor(json, 'next') : null
-          if (url) {
-            learned.set(a.id, url)
-          } else if (cursor && next && next !== cursor) {
+          if (!printed.length && cursor && next && next !== cursor) {
             paged.set(a.id, [cursor, next])
+          }
+          for (const { url, local } of printed) {
+            if ((await ports.servers(portOf(url) as number)).serving === terminal) {
+              learned.set(a.id, { from: a.url, url })
+              if (a.id in started && (local || Date.now() - (startedAt.get(a.id) ?? 0) > SETTLE_MS)) {
+                settled.set(a.id, cursor)
+              }
+              return
+            }
           }
         } catch {
           // Unread now; the next refresh tries again.
@@ -68,25 +78,24 @@ export function workflowRunner(orca: OrcaWorkerApi) {
     if (!learned.size) {
       return list
     }
-    await store.forgetStarts([...learned.keys()])
-    // Checked again, in case the person saved meanwhile.
-    return store.change((current) => current.map((a) => (learned.has(a.id) && relearn(a) ? { ...a, url: relearnedUrl(a.url, learned.get(a.id) as string) } : a)))
+    await store.settleStarts(settled)
+    // Only over the address read before, in case the person saved another meanwhile.
+    return store.change((current) =>
+      current.map((a) => {
+        const found = learned.get(a.id)
+        return found && relearn(a) && a.url === found.from ? { ...a, url: found.url } : a
+      })
+    )
   }
 
-  async function read(): Promise<WorkflowsOutput> {
-    const [terminals, known] = await Promise.all([listTerminals(), store.handles()])
-    return { terminals, known }
-  }
-
-  /** Each workflow with its run state. */
-  async function statuses({ terminals: open, known }: WorkflowsOutput, workspacesJson: string): Promise<WorkflowStatus[]> {
-    let list = await store.workflows()
-    const terminals = workflowTerminals(list, open, known)
-    list = await learnUrls(list, terminals)
-    const agents = agentPanes(workspacesJson)
-    const ports = probe(open, async () => agents, log)
-    const observed = await Promise.all(list.map((a) => ports.observe(a, terminals[a.id] ?? null)))
-    const { states } = await watchStates(list, open, observed)
+  /** Every workflow with its run state, once the addresses they printed are learned. */
+  async function load(): Promise<WorkflowStatus[]> {
+    const [stored, terminals, known] = await Promise.all([store.workflows(), listTerminals(), store.handles()])
+    const own = workflowTerminals(stored, terminals, known)
+    const ports = probe(terminals, log)
+    const list = await learnUrls(stored, own, ports)
+    const observed = await Promise.all(list.map((a) => ports.observe(a, own[a.id] ?? null)))
+    const { states } = await watchStates(list, terminals, observed)
     return list.map((a, index) => ({
       id: a.id,
       name: a.name,
@@ -105,8 +114,7 @@ export function workflowRunner(orca: OrcaWorkerApi) {
     const [list, terminals, known] = await Promise.all([store.workflows(), listTerminals(), store.handles()])
     const own = workflowTerminals(list, terminals, known)
     const mine = own[a.id] ?? null
-    const agents = async () => agentPanes(await listWorkspaces())
-    const ports = probe(terminals, agents, log)
+    const ports = probe(terminals, log)
     const [observed, running] = await Promise.all([ports.observe(a, mine, true), mine ? ports.commandRunning(mine) : Promise.resolve(false)])
     return { terminals, observed, running, state: runState(a, own, observed) }
   }
@@ -138,12 +146,8 @@ export function workflowRunner(orca: OrcaWorkerApi) {
 
   /** Opens the workflow's terminal in the tab of its project's other open workflow terminals, else (or with `newTab`) in a new tab. */
   async function openBeside(id: string): Promise<void> {
-    const [list, terminals, known] = await Promise.all([store.workflows(), listTerminals(), store.handles()])
-    // Settings can be saved while this start waits for another terminal to open.
-    const a = list.find((workflow) => workflow.id === id)
-    if (!a) {
-      throw Object.assign(new Error(`Unknown command ${id}`), { code: 'invalid_params' })
-    }
+    // Read now: settings can be saved while this start waits for another terminal to open.
+    const [a, list, terminals, known] = await Promise.all([store.workflow(id), store.workflows(), listTerminals(), store.handles()])
     const beside = neighbourTerminal(a, list, terminals, known)
     // A failed split never falls back to a new tab: one that timed out can still open and run the command.
     const { handle, output } = beside
@@ -174,10 +178,11 @@ export function workflowRunner(orca: OrcaWorkerApi) {
       }
       return null
     }
+    startedAt.set(a.id, Date.now())
     if (step === 'rerun' && own) {
       // Its terminal is open but the server stopped: run the command there again.
       await store.markStart(a.id, await outputEnd(own))
-      await sendToTerminal(own, runCommand(a.steps))
+      await sendToTerminal(own, rerunCommand(a.path, a.steps))
       await switchTerminal(own)
       return null
     }
@@ -218,17 +223,28 @@ export function workflowRunner(orca: OrcaWorkerApi) {
     if (problem) {
       const { state, running } = await observeNow(workflow)
       if (state.up || running || starting.has(workflow.id)) {
-        throw Object.assign(new Error(problem), { code: 'invalid_params' })
+        throw invalid(problem)
       }
     }
   }
 
   async function save(input: WorkflowInput, projects: readonly WorkflowProject[]): Promise<null> {
+    // Where the output of a workflow that gives up its address ends: the next one is read from there.
+    let end: string | null = null
     await store.change(async (current) => {
       const saved = saveWorkflow(current, input, projects, newId(input.name))
-      await checkRunning(current.find((a) => a.id === input.id), saved.find((a) => a.id === input.id))
+      const [before, after] = [current, saved].map((list) => list.find((a) => a.id === input.id))
+      await checkRunning(before, after)
+      if (before?.url && !after?.url) {
+        const [terminals, known] = await Promise.all([listTerminals(), store.handles()])
+        const own = workflowTerminals(current, terminals, known)[before.id]
+        end = own ? await outputEnd(own) : null
+      }
       return saved
     })
+    if (input.id && end) {
+      await store.markStart(input.id, end)
+    }
     return null
   }
 
@@ -248,5 +264,5 @@ export function workflowRunner(orca: OrcaWorkerApi) {
     return null
   }
 
-  return { read, statuses, start, stop, save, reorder, delete: remove }
+  return { load, start, stop, save, reorder, delete: remove }
 }
