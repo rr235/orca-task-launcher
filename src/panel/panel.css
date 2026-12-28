@@ -170,6 +170,7 @@ textarea { display: block; }
 
 /* The project of the issues. Its wash on hover reaches over the margin, so the icon lines up with the titles. */
 .project-row { display: flex; align-items: center; gap: 4px; padding: 3px var(--pad) 5px; }
+.project-row:has(+ .controls) { padding-bottom: 10px; }
 .project { min-width: 0; min-height: 28px; margin-left: -6px; padding: 0 6px; justify-content: flex-start; gap: 7px; font-size: .8125rem; font-weight: 510; }
 .project:hover, .project[aria-expanded=true] { background: var(--well); color: var(--ink); }
 .project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -177,7 +178,7 @@ textarea { display: block; }
 .project-row > .square { margin: 0 -6px 0 auto; }
 
 /* Search and filters */
-.controls { display: flex; flex-direction: column; gap: 8px; padding: 5px 0 10px; }
+.controls { display: flex; flex-direction: column; gap: 8px; padding: 0 0 10px; }
 .searchbar { display: flex; align-items: center; gap: 4px; padding: 0 var(--pad); }
 .searchbox { height: 31px; border-radius: 7px; border: 1px solid var(--stroke); background: var(--low); }
 .searchbox { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 7px 0 9px; color: var(--faint); }
@@ -200,6 +201,7 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
 /* Issue list */
 .block { margin-bottom: 9px; }
 .block:last-child { margin-bottom: 0; }
+.block:has(+ .after) { margin-bottom: 13px; }
 /* A plain label over its issues, which start at the same line. */
 .group { width: calc(100% - 2 * var(--pad)); min-height: 27px; margin-inline: var(--pad); justify-content: flex-start; gap: 0; color: var(--muted); font-size: .75rem; font-weight: 550; }
 .group:hover, .group:hover .turn { color: var(--ink); }
@@ -258,7 +260,8 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
 .agent-task .signal { margin-top: 6px; }
 .path { display: flex; align-items: center; gap: 5px; font-size: .724rem; line-height: 1.5; color: var(--quiet); }
 .path span:last-child { min-width: 0; }
-.agent-controls { display: flex; gap: 8px; padding: 6px 1px 1px; }
+.path:has(+ .agent-controls) { margin-bottom: 6px; }
+.agent-controls { display: flex; gap: 8px; padding: 0 1px 1px; }
 
 .favourite, .open-line { display: flex; align-items: center; gap: 4px; }
 .favourite, .open-session { margin-inline: var(--row); padding-inline: 7px; border-radius: 6px; }
@@ -319,7 +322,7 @@ svg.bot-img { padding: 1px; color: var(--muted); }
 .empty .ctrl { color: var(--accent); background: var(--tint); }
 .note { padding: 0 var(--pad) 12px; font-size: .75rem; color: var(--muted); }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 var(--pad) 14px; padding: 6px 6px 6px 12px; border-radius: 9px; font-size: .75rem; color: var(--berry); background: color-mix(in srgb, var(--berry) 9%, var(--paper)); }
-.after { display: flex; align-items: center; gap: 10px; padding: 4px var(--pad) 0; font-size: .75rem; color: var(--muted); }
+.after { display: flex; align-items: center; gap: 10px; padding: 0 var(--pad); font-size: .75rem; color: var(--muted); }
 /* As low as Orca's status bar under it, with icons of the same size. */
 .bottom-row { display: flex; gap: 6px; padding: 0 calc(var(--pad) - 6px); }
 .bottom-row .square { min-width: 24px; min-height: 24px; }
@@ -388,8 +391,10 @@ svg.bot-img { padding: 1px; color: var(--muted); }
 #foot .section-body { padding-bottom: 0; }
 #foot .workflows { max-height: 39dvh; }
 .workflows.editing { min-height: 100%; }
-.workflows .notice { margin-block: 6px; }
+.workflows .notice { margin-bottom: 6px; }
+.workflows:has(> .notice:first-child) { padding-top: 6px; }
 .wf-tools { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 5px var(--pad) 8px; }
+.wf-tools:has(+ .notice) { padding-bottom: 14px; }
 .wf-tools .primary { gap: 6px; padding: 0 13px 0 10px; }
 .wf-tools .square { margin: 0 -6px 0 auto; }
 .wf-list { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 0 var(--row) 24px; }
