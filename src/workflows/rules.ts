@@ -9,7 +9,10 @@ import { isLayout, normalUrl, runCommand } from './shared'
 
 /** The terminal title a workflow's terminal gets, so it is found again after a worker restart. The
  *  prefix keeps it apart from agent terminals, which take their conversation's name. */
-export const terminalTitle = (workflow: Pick<Workflow, 'id' | 'name'>): string => `⚡ ${workflow.name} (${workflow.id})`
+export const terminalTitle = (workflow: Pick<Workflow, 'id' | 'name'>): string => `⚡ ${workflow.name}${titleMark(workflow)}`
+
+/** The end of that title: a rename never changes it, so the terminal is found by it. */
+const titleMark = (workflow: Pick<Workflow, 'id'>): string => ` (${workflow.id})`
 
 /**
  * Each workflow's own terminal in `orca terminal list --json`: the one the panel started it in
@@ -25,7 +28,7 @@ export function workflowTerminals(
   return Object.fromEntries(
     workflows.flatMap((a) => {
       const handle = known[a.id]
-      const live = handle && terminalAlive(terminalsJson, handle, a.path) ? handle : terminalByTitle(terminalsJson, terminalTitle(a), a.path, othersTerminals(known, a.id))
+      const live = handle && terminalAlive(terminalsJson, handle, a.path) ? handle : terminalByTitle(terminalsJson, titleMark(a), a.path, othersTerminals(known, a.id))
       return handle || live ? [[a.id, live]] : []
     })
   )
@@ -69,7 +72,7 @@ export function portOf(url: string | null): number | null {
   }
 }
 
-const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]|[a-z0-9-]+\.localhost):\d+[^\s'"<>)\]]*/gi
+const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]|(?:[a-z0-9-]+\.)+localhost):\d+[^\s'"<>)\]]*/gi
 
 /**
  * The address a dev server printed as it started: the last one on a line that says `Local` (Vite and
@@ -91,7 +94,7 @@ export function printedUrl(lines: readonly string[]): string | null {
     }
   }
   const url = local ?? last
-  return url ? tidy(url) : null
+  return url ? normalUrl(tidy(url)) : null
 }
 
 const tidy = (url: string) => url.replace('://0.0.0.0', '://localhost').replace(/[/.,;:]+$/, '')
@@ -140,39 +143,27 @@ export function saveWorkflow(workflows: Workflow[], input: WorkflowInput, projec
   if (input.id && !existing) {
     throw invalid(`Unknown command ${input.id}`)
   }
-  if (!existing) {
-    const added: Workflow = { id: newId, name, steps, projectId: project.id, path: project.path, url: typed ?? null, urlTyped: Boolean(typed) }
-    return [...workflows, { ...added, ...(color ? { color } : {}), ...(input.layout === 'stacked' ? { layout: input.layout } : {}), ...(input.newTab === true ? { newTab: true } : {}) }]
-  }
-  const moved = existing.projectId !== project.id || existing.path !== project.path
   // The form sends back the address it showed: unchanged, it is still printed or typed as before.
-  const typedNew = typed !== undefined && typed !== existing.url
-  const keepsTyped = !typedNew && Boolean(existing.urlTyped && existing.url)
-  const forgets = moved || runCommand(steps) !== runCommand(existing.steps)
-  const url = typedNew ? typed : keepsTyped || !forgets ? existing.url : null
+  const typedNew = typed !== undefined && typed !== (existing?.url ?? null)
+  const keepsTyped = !typedNew && Boolean(existing?.urlTyped && existing.url)
+  const forgets = existing?.projectId !== project.id || existing.path !== project.path || runCommand(steps) !== runCommand(existing.steps)
+  const url = typedNew ? typed : keepsTyped || !forgets ? (existing?.url ?? null) : null
+  const tone = color ?? existing?.color
+  const layout = input.layout ?? existing?.layout
+  const newTab = input.newTab ?? existing?.newTab
   const next: Workflow = {
-    ...existing,
+    id: existing?.id ?? newId,
     name,
     steps,
     projectId: project.id,
     path: project.path,
     url,
     urlTyped: Boolean(url) && (typedNew || keepsTyped),
-    ...(color ? { color } : {})
+    ...(tone ? { color: tone } : {}),
+    ...(layout === 'stacked' ? { layout } : {}),
+    ...(newTab === true ? { newTab } : {})
   }
-  if (input.layout !== undefined) {
-    delete next.layout
-    if (input.layout === 'stacked') {
-      next.layout = input.layout
-    }
-  }
-  if (input.newTab !== undefined) {
-    delete next.newTab
-    if (input.newTab === true) {
-      next.newTab = true
-    }
-  }
-  return workflows.map((a) => (a.id === existing.id ? next : a))
+  return existing ? workflows.map((a) => (a.id === existing.id ? next : a)) : [...workflows, next]
 }
 
 /** Why a running workflow must stop before this change, or null for a safe edit. */

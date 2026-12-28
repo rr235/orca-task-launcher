@@ -15,7 +15,7 @@ test('finds the watched terminal by handle or title and remembers when it closed
   assert.deepEqual(workflowTerminals([KB], terminalList(), KNOWN), { kb: null })
   assert.deepEqual(workflowTerminals([KB], terminalList({ ...KB_TERMINAL, connected: false }), KNOWN), { kb: null })
   assert.deepEqual(workflowTerminals([KB], terminalList({ ...KB_TERMINAL, worktreePath: '/c/x' }), KNOWN), { kb: null })
-  const reissued = { ...KB_TERMINAL, handle: 'term_new', title: terminalTitle(KB) }
+  const reissued = { ...KB_TERMINAL, handle: 'term_new', title: terminalTitle({ ...KB, name: 'Named before' }) }
   assert.deepEqual(workflowTerminals([KB], terminalList(reissued), KNOWN), { kb: 'term_new' })
   assert.equal(terminalTitle(KB), '⚡ Knowledge Base (kb)', 'running terminals are found by this title')
   assert.deepEqual(workflowTerminals([{ ...KB, id: 'kb2' }], terminalList(reissued), {}), {}, 'duplicate names never share a terminal')

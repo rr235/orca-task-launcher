@@ -6,9 +6,8 @@ test('finds a live terminal by title or handle in its checkout', () => {
   const terminals = JSON.stringify({
     result: { terminals: [{ handle: 'term_1', title: 'Dev (a)', worktreePath: '/c/a', connected: true }, { handle: 'term_2', title: 'x', worktreePath: '/c/a', connected: false }] }
   })
-  assert.equal(terminalByTitle(terminals, 'Dev (a)', '/c/a'), 'term_1')
-  assert.equal(terminalByTitle(terminals, 'Dev (b)', '/c/a'), null, 'duplicate names never share a terminal')
-  assert.equal(terminalByTitle(terminals, 'Dev (a)', '/c/b'), null, 'moving a project rejects the old terminal title')
+  assert.equal(terminalByTitle(terminals, ' (a)', '/c/a'), 'term_1')
+  assert.equal(terminalByTitle(terminals, ' (a)', '/c/b'), null, 'moving a project rejects the old terminal title')
   assert.equal(terminalAlive(terminals, 'term_1', '/c/a'), true)
   assert.equal(terminalAlive(terminals, 'term_1', '/c/b'), false, 'moving a project rejects its saved handle')
   assert.equal(terminalAlive(terminals, 'term_2', '/c/a'), false)

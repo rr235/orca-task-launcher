@@ -5,13 +5,13 @@ const result = <T>(json: string): T => ((JSON.parse(json) as { result?: T }).res
 type TerminalRow = { handle?: string; title?: string | null; paneTitle?: string | null; connected?: boolean; tabId?: string; leafId?: string; worktreePath?: string }
 
 /**
- * The live terminal with this title in the workflow's checkout, from `orca terminal list --json`,
+ * The live terminal whose title ends in `mark` in the workflow's checkout, from `orca terminal list --json`,
  * other than the `taken` ones. A pane's own title wins over `title`, which can be that of the tab
  * it shares.
  */
-export function terminalByTitle(terminalsJson: string, title: string, path: string, taken: ReadonlySet<string> = new Set()): string | null {
+export function terminalByTitle(terminalsJson: string, mark: string, path: string, taken: ReadonlySet<string> = new Set()): string | null {
   const terminals = result<{ terminals?: TerminalRow[] }>(terminalsJson).terminals ?? []
-  return terminals.find((t) => (t.paneTitle || t.title) === title && t.worktreePath === path && t.connected !== false && !taken.has(t.handle ?? ''))?.handle ?? null
+  return terminals.find((t) => (t.paneTitle || t.title)?.endsWith(mark) && t.worktreePath === path && t.connected !== false && !taken.has(t.handle ?? ''))?.handle ?? null
 }
 
 /** The last of these terminals in Orca's order, or null when none is listed. */

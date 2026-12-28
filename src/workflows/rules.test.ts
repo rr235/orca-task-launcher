@@ -1,7 +1,8 @@
 import { assert, test } from 'orca/testing'
+import { execFileSync } from 'node:child_process'
 import type { Workflow, WorkflowProject } from '../protocol'
 import { listenerPids, listenersInFolder, portOf, printedUrl, orcaVariables, processFolders, processParent, relearnedUrl, runningProblem, saveWorkflow, storedWorkflows } from './rules'
-import { runCommand } from './shared'
+import { normalUrl, rerunCommand, runCommand } from './shared'
 
 test('finds the address a dev server printed, preferring its Local line', () => {
   // Vite, after another service printed its own address first.
@@ -9,6 +10,7 @@ test('finds the address a dev server printed, preferring its Local line', () => 
   // Without a Local line, the last address printed.
   assert.equal(printedUrl(['db on http://127.0.0.1:54322', 'ready on http://0.0.0.0:3100.']), 'http://localhost:3100')
   assert.equal(printedUrl(['compiling...']), null)
+  assert.equal(printedUrl(['Local: http://tenant.app.localhost:3000/']), 'http://tenant.app.localhost:3000')
   // A rerun in the same terminal: its Local line comes last.
   assert.equal(printedUrl(['  ➜  Local:   http://localhost:3410/', 'stopped', '  ➜  Local:   http://localhost:3411/']), 'http://localhost:3411')
   // A start's printed address replaces the stored one only when the port moved.
@@ -31,7 +33,15 @@ const WEB: Workflow = { id: 'web', name: 'Web', steps: ['bun run dev'], projectI
 test('reads stored workflows, skips what is not one, and runs steps in order', () => {
   assert.deepEqual(storedWorkflows(undefined), [])
   assert.deepEqual(storedWorkflows([WEB, null, { id: 1 }, { ...WEB, steps: [] }]), [WEB])
-  assert.equal(runCommand(['bun install', 'bun run dev']), 'bun install && bun run dev')
+})
+
+test('each step runs as a whole after the one before succeeds, in the folder of the project', () => {
+  assert.equal(runCommand(['bun install', 'bun run dev 2>&1 | tee log']), 'bun install && bun run dev 2>&1 | tee log', 'a plain step is typed as it is')
+  const output = (command: string) => execFileSync('/bin/sh', ['-c', `${command}; true`], { encoding: 'utf8' })
+  assert.equal(output(runCommand(['false', "echo it\\'s; echo ran", 'true || true', 'echo ran'])), '')
+  assert.equal(output(runCommand(['true # why', 'true &', 'echo one\necho two', 'echo ran'])), 'one\ntwo\nran\n')
+  assert.equal(output(rerunCommand('/', ['pwd; pwd'])), '/\n/\n')
+  assert.equal(output(rerunCommand("/it's gone", ['echo a; echo ran'])), '')
 })
 
 test('saves steps without empty ones, and new steps forget a printed address', () => {
@@ -61,12 +71,15 @@ test('saves a new or changed workflow, forgetting what no longer holds', () => {
   // The form sends back the address it showed: a printed one stays printed, so the next Run learns it again.
   const shown = saveWorkflow(linked, { id: 'web', name: 'Site', steps: ['bun run dev'], projectId: 'p-web', url: 'http://localhost:3000' }, PROJECT_LIST, 'x')[0]
   assert.deepEqual([shown.url, shown.urlTyped], ['http://localhost:3000', false])
+  const token = printedUrl(['http://localhost:8888/?token=abc']) as string
+  assert.equal(saveWorkflow([{ ...WEB, url: token }], { id: 'web', name: 'Site', steps: ['bun run dev'], projectId: 'p-web', url: token }, PROJECT_LIST, 'x')[0].urlTyped, false)
   const rerun = saveWorkflow(linked, { id: 'web', name: 'Web', steps: ['bun run start'], projectId: 'p-web', url: 'http://localhost:3000' }, PROJECT_LIST, 'x')[0]
   assert.equal(rerun.url, null, 'a printed address shown back still goes with a new command')
   const kept = saveWorkflow([typed], { id: 'web', name: 'Web', steps: ['bun run dev'], projectId: 'p-web', url: 'http://localhost:4000' }, PROJECT_LIST, 'x')[0]
   assert.deepEqual([kept.url, kept.urlTyped], ['http://localhost:4000', true], 'a typed one stays typed, even with a new command')
   assert.equal(saveWorkflow(linked, { id: 'web', name: 'Web', steps: ['bun run dev'], projectId: 'p-web', url: ' ' }, PROJECT_LIST, 'x')[0].url, null)
   assert.equal(saveWorkflow(linked, { name: 'New', steps: ['x'], projectId: 'p-web', url: 'https://app.localhost:3100/a/' }, PROJECT_LIST, 'n')[1].url, 'https://app.localhost:3100/a')
+  assert.equal(normalUrl('localhost:5173/#/admin'), 'http://localhost:5173#/admin', 'a page of an app that routes by hash')
   assert.throws(() => saveWorkflow(linked, { name: 'Web', steps: ['x'], projectId: 'p-web', url: 'ftp://x' }, PROJECT_LIST, 'x'))
   assert.throws(() => saveWorkflow(linked, { name: 'Web', steps: [' '], projectId: 'p-web' }, PROJECT_LIST, 'x'))
   assert.throws(() => saveWorkflow(linked, { name: 'Web', steps: ['x'], projectId: 'p-cloud' }, PROJECT_LIST, 'x'))
