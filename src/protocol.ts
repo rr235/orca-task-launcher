@@ -1,5 +1,7 @@
 // The panel <-> worker contract and the stored template shape, read by both sides.
 
+import type { Tone } from './tones'
+
 /** The icon the project has in Orca. `version` changes when the picture does; `project.picture` has the picture itself. */
 export type ProjectIcon = { type: 'symbol'; name: string } | { type: 'emoji'; emoji: string } | { type: 'letters'; text: string } | { type: 'picture'; version: string }
 /** An Orca project backed by a GitHub repo: `id` is Orca's project id, `repo` is `owner/name`. */
@@ -75,6 +77,42 @@ export type IssueList =
       /** Panel only: the cached first issues of a longer list, shown while the full list loads. */
       partial?: boolean
     }
+
+/** How a workflow's terminal joins the tab its project's workflows share: to the right of the last one, or below it. */
+export type WorkflowLayout = 'side-by-side' | 'stacked'
+
+/**
+ * A saved workflow, a command in the panel: `steps`, commands run in order in one terminal at `path`, the main checkout of the
+ * Orca project `projectId`, each after the one before succeeds. `url` is the address its server printed
+ * when it last started, or the one typed (`urlTyped`), null until it is known.
+ */
+export type Workflow = {
+  id: string
+  name: string
+  steps: string[]
+  projectId: string
+  path: string
+  url: string | null
+  /** The person typed `url`: a start never replaces it with a printed one. */
+  urlTyped?: boolean
+  /** The colour of its terminal icon; gray without one. */
+  color?: Tone
+  /** Stored only when `stacked`: without it, the terminal opens side by side. */
+  layout?: WorkflowLayout
+  /** Stored only when true: the terminal opens in a tab of its own, and `layout` waits unused. */
+  newTab?: boolean
+}
+/**
+ * What the panel sends to add (no `id`) or change a workflow. `url` set (even empty) replaces the address:
+ * empty means read it from the output at the next Run. Without
+ * `color`, `layout` or `newTab` it stays as it is.
+ */
+export type WorkflowInput = { id?: string; name: string; steps: string[]; projectId: string; url?: string; color?: Tone; layout?: WorkflowLayout; newTab?: boolean }
+/** A workflow as the panel lists it: whether it runs (`up`), and the open terminal it is watched in. */
+export type WorkflowStatus = Omit<Workflow, 'path' | 'urlTyped'> & { up: boolean; terminal: string | null }
+/** An Orca project, on GitHub or not, and its main checkout, which a workflow runs in; null when there is none here. */
+export type WorkflowProject = { id: string; name: string; path: string | null }
+export type WorkflowList = { workflows: WorkflowStatus[]; projects: WorkflowProject[] }
 
 declare module 'orca' {
   interface PluginRequests {
