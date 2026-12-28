@@ -70,7 +70,7 @@ export function hasFacet(key: string, board: BoardFields): boolean {
 }
 
 function pickedFor(key: FacetKey, input: ListInput): string[] {
-  return hasFacet(key, input.board) ? input.filters[key].map((v) => (v === ME ? encoded(input.viewer) : v)) : []
+  return hasFacet(key, input.board) ? input.filters[key].map((v) => (v === ME && input.viewer ? encoded(input.viewer) : v)) : []
 }
 
 /** Whether the issue's number, title and labels together hold every word of the search, in any case. */

@@ -56,6 +56,11 @@ test('a failed project lookup hides the list, and an answered error keeps it', a
   panel.answers['issues.load'] = () => ({ kind: 'error', message: 'gh is not signed in.' })
   await panel.store.load()
   assert.deepEqual([numbers(panel), panel.store.state.error], [[3, 2, 1], 'gh is not signed in.'])
+  panel.answers['issues.load'] = () => new Promise(() => {})
+  panel.answers['project.active'] = () => ({ project: API, sessions: {}, open: [], bots: [] })
+  void panel.store.load()
+  await settle()
+  assert.deepEqual([panel.store.state.project, panel.store.state.error], [API, null], 'the error was about the other project')
   panel.answers['project.active'] = () => Promise.reject(new Error('orca is gone'))
   await panel.store.load()
   assert.deepEqual([panel.store.state.list, panel.store.state.project, panel.store.state.error], [null, null, 'Could not load the issues.'])
@@ -101,6 +106,9 @@ test('a Start that fails is reported only when no session shows for it', async (
   await settle()
   await panel.store.start(ISSUES[1]!)
   assert.match(panel.store.state.startErrors[startKey(WEB, ISSUES[1]!)] ?? '', /Check Orca worktrees/)
+  panel.answers['project.active'] = () => ({ project: WEB, sessions: { 2: SESSION }, open: [], bots: [] })
+  await panel.store.check()
+  assert.deepEqual(panel.store.state.startErrors, {}, 'its session showed later')
   panel.answers['issues.load'] = () => ready({ sessions: { 2: SESSION } })
   await panel.store.start(ISSUES[1]!)
   assert.deepEqual(panel.store.state.startErrors, {})
@@ -159,8 +167,19 @@ test('running a command or opening a session of another project keeps the select
   assert.deepEqual(await looks(), [3, 2, 1])
   active = WEB
   assert.deepEqual(await looks(), [3, 2, 1])
-  active = API
-  assert.deepEqual(await looks(), [70], 'moved by the person')
+  panel.answers['session.focus'] = () => {
+    active = API
+    panel.answers['project.active'] = () => {
+      panel.answers['project.active'] = () => ({ project: active, sessions: {}, open: [], bots: [] })
+      throw new Error('busy')
+    }
+    return null
+  }
+  await store.openSession('w', 'k')
+  await settle()
+  assert.deepEqual(await looks(), [3, 2, 1], 'also when the lookup after it fails')
+  active = null
+  assert.equal(await looks(), 'no-project', 'moved by the person')
   panel.stop()
 })
 

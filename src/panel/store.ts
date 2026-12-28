@@ -223,8 +223,20 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
+  /** Shows and keeps the project's list. An issue with a session has started, whatever its Start reported. */
+  function showList(project: ProjectRef, list: ReadyIssueList): void {
+    state.list = list
+    for (const number of Object.keys(list.sessions)) {
+      delete state.startErrors[startKey(project, { number: Number(number) })]
+    }
+    remember(project)
+  }
+
   /** Shows the project's cached list and board fields, unless its list is already shown. */
   function showProject(project: ProjectRef | null): void {
+    if (project?.id !== state.project?.id) {
+      state.error = null
+    }
     state.project = project
     const shown = state.list
     if (project && shown?.kind === 'ready' && shown.project.id === project.id && shown.project.repo === project.repo) {
@@ -242,7 +254,10 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   /** Notes the focused workspace's project; when the person moves to another, the panel follows it and drops a pick. */
   function followActive(active: ProjectRef | null): void {
     const id = active?.id ?? null
-    if (activeId !== undefined && id !== activeId) {
+    if (id === activeId) {
+      return
+    }
+    if (activeId !== undefined) {
       saved.pick = ownMoves && state.project ? { project: state.project } : null
     }
     activeId = id
@@ -258,8 +273,13 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     void request
       .catch(() => {})
       .then(() => orca.plugin.request('project.active', {}, { timeoutMs: 15000 }))
-      .then(({ project }) => followActive(project))
-      .catch(() => {})
+      .then(({ project }) => followActive(project), () => {
+        // Where the request went is not known: the next check finds out, and the shown project stays.
+        if (state.project) {
+          saved.pick = { project: state.project }
+          activeId = undefined
+        }
+      })
       .finally(() => --ownMoves)
     return request
   }
@@ -360,9 +380,12 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       if (next.kind === 'error') {
         state.error = next.message
       } else {
-        state.list = next
         state.error = null
-        remember(project)
+        if (next.kind === 'ready') {
+          showList(project, next)
+        } else {
+          state.list = next
+        }
       }
     } catch {
       if (seq !== loadSeq) {
@@ -414,8 +437,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       }
       // Agents rename their sessions as they work, which sends no workspace event.
       if (project && state.list?.kind === 'ready' && state.list.project.id === project.id && JSON.stringify(state.list.sessions) !== JSON.stringify(sessions)) {
-        state.list = { ...state.list, sessions }
-        remember(project)
+        showList(project, { ...state.list, sessions })
         changed()
       }
     } catch {
@@ -480,7 +502,6 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     const project = issueProjects(state).find((p) => p.id === id)
     if (project && id !== state.project?.id) {
       saved.pick = activeId === undefined ? { project } : { project, activeId }
-      state.error = null
       void loadProject(++loadSeq, project)
     } else {
       update({})
