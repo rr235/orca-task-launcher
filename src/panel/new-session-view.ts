@@ -20,9 +20,10 @@ function choicesFor(state: State, key: NewSessionKey): Choice[] {
       return { id: p.id, name: p.name, image: projectLogo(p, picture), option: (picked) => projectOption('new-pick', p.id, p, picked, picture) }
     })
   }
-  const rows = key === 'agent' ? choices?.agents : choices && [...(choices.projects.find((p) => p.id === projectId)?.workspaces ?? []), { id: NEW_BRANCH, name: 'New branch' }]
+  const project = choices?.projects.find((p) => p.id === projectId)
+  const rows = key === 'agent' ? choices?.agents : choices && [...(project?.workspaces ?? []), ...(project?.folder ? [] : [{ id: NEW_BRANCH, name: 'New branch' }])]
   return (rows ?? []).map(({ id, name }) => {
-    const image = key === 'agent' ? agentImage(id, 15) : icon(id === NEW_BRANCH ? 'plus' : 'branch', 15)
+    const image = key === 'agent' ? agentImage(id, 15) : icon(id === NEW_BRANCH ? 'plus' : project?.folder ? 'folder' : 'branch', 15)
     return { id, name, image, option: (picked) => `<button class="pick-project" ${act('new-pick', id)} ${pressed(picked)}>${image}<span>${esc(name)}</span>${picked ? icon('check', 14) : ''}</button>` }
   })
 }
@@ -30,7 +31,10 @@ function choicesFor(state: State, key: NewSessionKey): Choice[] {
 const pickedId = (state: NewSessionState, key: NewSessionKey): string => ({ project: state.projectId, workspace: state.workspaceId, agent: state.agent })[key]
 
 export function newSessionForm(state: State): string {
-  const { choices, workspaceId, branch, surface, prompt, loading, starting, error, list } = state.newSession
+  const { choices, projectId, workspaceId, branch, surface, prompt, loading, starting, error, list } = state.newSession
+  const project = choices?.projects.find((p) => p.id === projectId)
+  // A folder without Git has no branch to choose, and mostly one workspace.
+  const placed = Boolean(project?.folder && project.workspaces.length < 2)
   // Each shows what is picked, and its name only until there is something to pick.
   const choice = (key: NewSessionKey): string => {
     const current = choicesFor(state, key).find((c) => c.id === pickedId(state.newSession, key))
@@ -42,7 +46,7 @@ export function newSessionForm(state: State): string {
     : ''
   // With what it starts, then where, then on what.
   return `<div class="new-agent">${choice('agent')}<div class="new-surface" role="group" aria-label="Open as">${surfaceButton('chat', 'chat', 'Open as a chat')}${surfaceButton('terminal', 'prompt', 'Open in a terminal')}</div></div>
-    <div class="new-place">${choice('project')}${choice('workspace')}${branchField}</div>
+    <div class="new-place">${choice('project')}${placed ? '' : choice('workspace')}${branchField}</div>
     <textarea rows="3" data-input="new-prompt" aria-label="Task or goal of the session" placeholder="Task or goal of the session (optional)">${textareaText(prompt)}</textarea>
     ${error ? `<p class="new-error" role="alert">${esc(error)}</p>` : ''}
     <div class="new-end"><button class="primary" ${act('start-session')}${canStart(state.newSession) ? '' : ' disabled'}>${starting ? 'Creating' : 'Create'}</button><button class="ctrl" ${act('new-cancel')}${starting ? ' disabled' : ''}>Cancel</button></div>`

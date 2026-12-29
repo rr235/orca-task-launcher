@@ -93,7 +93,7 @@ export type Surface = 'chat' | 'terminal'
 export type SessionTarget = { workspaceId: string } | { projectId: string; branch: string }
 /** What a new session can start in and with; `workspaceId` is the workspace in front in Orca, `agent` its default agent. */
 export type SessionChoices = {
-  projects: (ProjectLook & { name: string; workspaces: { id: string; name: string }[] })[]
+  projects: (ProjectLook & { name: string; /** A folder without Git, so without branches. */ folder?: true; workspaces: { id: string; name: string }[] })[]
   agents: { id: string; name: string }[]
   workspaceId: string | null
   agent: string | null

@@ -373,8 +373,8 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 .arrangements { margin-bottom: 16px; }
 .arrange { display: flex; align-items: center; gap: 8px; height: 36px; font-size: .79rem; font-weight: 510; color: var(--text); }
 .arrange span { position: relative; margin-left: auto; }
-/* The project beside its workspace, which takes what its name needs, up to half, and a new branch's name under both. */
-.new-place { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); gap: 8px; margin-bottom: 8px; }
+/* The project and its workspace, half the row each even when there is no workspace to choose, and a new branch's name under both. */
+.new-place { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
 .new-branch { grid-column: 1 / -1; }
 .new-choice { min-height: 31px; min-width: 0; padding: 0 8px 0 10px; gap: 8px; border: 1px solid var(--stroke); border-radius: 7px; font-size: .8125rem; color: var(--ink); background: var(--low); }
 .new-place .new-choice { justify-content: flex-start; }

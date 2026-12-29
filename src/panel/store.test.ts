@@ -409,7 +409,7 @@ test('a session takes its new name at once, keeps it while Orca still answers wi
 
 test('a new session starts where the person is, keeps its message when it fails, and clears it when it starts', async () => {
   const choices = {
-    projects: [{ id: API.id, name: 'API', workspaces: [{ id: 'a', name: 'main' }] }, { id: WEB.id, name: 'Web', workspaces: [{ id: 'w', name: 'main' }, { id: 'w2', name: 'fix' }] }],
+    projects: [{ id: API.id, name: 'API', workspaces: [{ id: 'a', name: 'main' }] }, { id: WEB.id, name: 'Web', workspaces: [{ id: 'w', name: 'main' }, { id: 'w2', name: 'fix' }] }, { id: 'notes', name: 'Notes', folder: true, workspaces: [{ id: 'n', name: 'Notes' }] }],
     agents: [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }],
     workspaceId: 'w2',
     agent: 'claude'
@@ -443,6 +443,10 @@ test('a new session starts where the person is, keeps its message when it fails,
   newSession.set({ branch: 'fix/links' })
   assert.equal(await newSession.start(), true)
   assert.deepEqual((panel.calls.filter(([name]) => name === 'session.start').at(-1)?.[1] as { target: object }).target, { projectId: WEB.id, branch: 'fix/links' })
+  // A folder without Git cannot have one.
+  newSession.set({ list: 'project' })
+  newSession.pick('notes')
+  assert.equal(state.workspaceId, 'n')
   panel.stop()
 })
 

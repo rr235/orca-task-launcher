@@ -9,7 +9,7 @@ const LAUNCH_TIMEOUT_MS = 60000
 const CREATE_TIMEOUT_MS = 110000
 
 type Rows<Key extends string, Row> = { result?: { [K in Key]?: Row[] } }
-type ProjectRow = { id?: string; displayName?: string }
+type ProjectRow = { id?: string; displayName?: string; kind?: string }
 type WorktreeRow = { id?: string; projectId?: string; displayName?: string; isMainWorktree?: boolean; isArchived?: boolean; isBare?: boolean; hostId?: string }
 type AgentRow = { id?: string; name?: string; default?: boolean }
 type PsRow = { worktreeId?: string; isActive?: boolean }
@@ -23,9 +23,9 @@ export function sessionChoices(projectsJson: string, listJson: string, psJson: s
     .filter((row) => row.id && !row.isArchived && !row.isBare && (row.hostId ?? 'local') === 'local')
     .sort((a, b) => Number(Boolean(b.isMainWorktree)) - Number(Boolean(a.isMainWorktree)))
   return {
-    projects: projects.flatMap(({ id, displayName }) => {
+    projects: projects.flatMap(({ id, displayName, kind }) => {
       const workspaces = open.filter((row) => row.projectId === id).map((row) => ({ id: row.id as string, name: row.displayName?.trim() || 'main' }))
-      return id && displayName?.trim() && workspaces.length ? [{ ...looks.get(id), id, name: displayName.trim(), workspaces }] : []
+      return id && displayName?.trim() && workspaces.length ? [{ ...looks.get(id), id, name: displayName.trim(), ...(kind === 'folder' ? { folder: true as const } : {}), workspaces }] : []
     }),
     agents: agents.flatMap(({ id, name }) => (id ? [{ id, name: name || id }] : [])),
     workspaceId: (JSON.parse(psJson) as Rows<'worktrees', PsRow>).result?.worktrees?.find((row) => row.isActive)?.worktreeId ?? null,

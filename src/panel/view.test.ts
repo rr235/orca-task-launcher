@@ -346,3 +346,19 @@ test('an open row continues its labels where the count was, and the details do n
   store.update({ fields: [] })
   assert.equal(row().match(/>a11y</g)?.length, 1, 'labels off the row show in the details')
 })
+
+test('a new session in a folder without Git offers no branch', async () => {
+  const choices = (workspaces: { id: string; name: string }[], folder?: true) => ({ projects: [{ id: 'p', name: 'Notes', ...(folder ? { folder } : {}), workspaces }], agents: [{ id: 'claude', name: 'Claude' }], workspaceId: 'a', agent: 'claude' })
+  const main = { id: 'a', name: 'main' }
+  const form = async (answer: ReturnType<typeof choices>) => {
+    const store = await opened({ 'session.choices': () => answer })
+    await store.newSession.load()
+    store.newSession.set({ list: 'workspace' })
+    return popoverView({ ...store.state, popover: 'new-session' })
+  }
+  assert.match(await form(choices([main])), /data-value="workspace".*New branch/s)
+  assert.equal(/class="new-choice"[^>]*data-value="workspace"/.test(await form(choices([main], true))), false)
+  const several = await form(choices([main, { id: 'b', name: 'drafts' }], true))
+  assert.match(several, /data-value="workspace".*drafts/s)
+  assert.equal(several.includes('New branch'), false)
+})

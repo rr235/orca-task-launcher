@@ -65,11 +65,12 @@ export function newSessionStore({ orca, changed, shownProject, keepProject }: Op
     }
   }
 
-  /** Picks from the open list and closes it. Another project starts on its main checkout, unless the session gets a new branch. */
+  /** Picks from the open list and closes it. Another project starts on its main checkout, unless the session gets a new branch and the project can have one. */
   function pick(id: string): void {
     const { list, projectId, workspaceId, choices } = state
     if (list === 'project' && id !== projectId) {
-      set({ list: null, projectId: id, workspaceId: workspaceId === NEW_BRANCH ? NEW_BRANCH : (choices?.projects.find((p) => p.id === id)?.workspaces[0]?.id ?? '') })
+      const project = choices?.projects.find((p) => p.id === id)
+      set({ list: null, projectId: id, workspaceId: workspaceId === NEW_BRANCH && !project?.folder ? NEW_BRANCH : (project?.workspaces[0]?.id ?? '') })
     } else {
       set({ list: null, ...(list === 'workspace' ? { workspaceId: id } : list === 'agent' ? { agent: id } : {}) })
     }
