@@ -8,6 +8,7 @@ import { TEMPLATES_KEY, type BoardFields, type Bot, type Issue, type IssueList, 
 import { feedbackStore, type FeedbackState } from './feedback-store'
 import { noFilters, type FilterKey, type Filters, type GroupKey, type SortKey } from './list'
 import { newSessionStore, type NewSessionState } from './new-session-store'
+import { starStore, type StarState } from './star'
 import { sameRepo, templateStore } from './template-store'
 import { workflowStore, type WorkflowState } from './workflow-store'
 import type { Tone } from '../tones'
@@ -30,7 +31,7 @@ export type Theme = 'light' | 'dark'
 /** The sections of the panel that open and close, from the top. */
 export type Section = 'favourites' | 'bots' | 'sessions' | 'all' | 'workflows'
 /** `color:` and a command's id is the colour picker of that command, `command:` and its id its form, and `command:` alone the form of a new one. */
-export type Popover = 'project' | 'new-session' | 'prompt' | 'filter' | 'view' | FeedbackType | `color:${string}` | `command:${string}` | `session:${string}` | null
+export type Popover = 'project' | 'new-session' | 'prompt' | 'filter' | 'view' | 'star' | FeedbackType | `color:${string}` | `command:${string}` | `session:${string}` | null
 /** The row whose menu is open: the section it is in and the session's key, as `<section>:<key>`. */
 export const menuRow = (popover: Popover): string | null => (popover?.startsWith('session:') ? popover.slice('session:'.length) : null)
 /** The command whose colour picker is open, by id. */
@@ -133,6 +134,7 @@ export type State = {
   workflows: WorkflowState
   newSession: NewSessionState
   feedback: FeedbackState
+  star: StarState
 }
 
 /** Values kept between openings, as JSON by key. */
@@ -175,6 +177,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   const workflows = workflowStore({ orca, local, keepProject, changed, formDone })
   const newSession = newSessionStore({ orca, changed, keepProject, shownProject: () => state.project?.id, report: (problem) => set({ sessionError: state.popover === 'new-session' ? null : problem }) })
   const feedback = feedbackStore({ orca, local, changed, posted: () => isFeedback(saved.form) && update({ form: null }) })
+  const star = starStore({ orca, changed })
   const saveFailed = (): void => {
     state.error = 'Could not save the prompt template.'
     changed()
@@ -210,7 +213,8 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     startErrors: {},
     workflows: workflows.state,
     newSession: newSession.state,
-    feedback: feedback.state
+    feedback: feedback.state,
+    star: star.state
   }
 
   let disposed = false
@@ -715,5 +719,5 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
-  return { state, workflows, newSession, feedback, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
+  return { state, workflows, newSession, feedback, star, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
 }

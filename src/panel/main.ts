@@ -59,7 +59,7 @@ async function thumbnail(url: string): Promise<string> {
 }
 
 const store = createStore({ orca, local, changed: draw, thumbnail })
-const { state, workflows, newSession, feedback } = store
+const { state, workflows, newSession, feedback, star } = store
 
 // ---- drawing ----
 
@@ -176,10 +176,9 @@ function place(): void {
     const height = Math.ceil(popover.getBoundingClientRect().height)
     // Above its button only when it does not fit below and has more room there.
     const up = height > below && above > below
-    const lowest = innerHeight - 265
-    const top = Math.max(least, Math.min(up ? button.top - 7 - height : button.bottom + 7, lowest))
+    const top = Math.max(least, up ? button.top - 7 - height : Math.min(button.bottom + 7, innerHeight - 265))
     popover.style.top = `${top}px`
-    popover.style.maxHeight = `${(up && top < lowest ? button.top - 7 : innerHeight - 10) - top}px`
+    popover.style.maxHeight = `${(up ? button.top - 7 : innerHeight - 10) - top}px`
   }
   placeList()
 }
@@ -266,6 +265,9 @@ function openPopover(name: Exclude<Popover, null>): void {
   if (isFeedback(name)) {
     void feedback.load()
   }
+  if (name === 'star') {
+    void star.load()
+  }
   const command = editingCommand(name)
   if (command !== null) {
     workflows.edit(command || null, state.project?.id)
@@ -292,6 +294,15 @@ async function sendFeedback(type: FeedbackType): Promise<void> {
   }
   // The form gave way to the new issue's link.
   if (created && state.popover === type) {
+    focusIfLost(pop.querySelector<HTMLElement>('.primary'))
+  }
+}
+
+async function addStar(): Promise<void> {
+  if (await star.add()) {
+    announce('Star added.')
+  }
+  if (state.popover === 'star') {
     focusIfLost(pop.querySelector<HTMLElement>('.primary'))
   }
 }
@@ -551,6 +562,7 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     field?.select()
   },
   'open-url': openUrl,
+  'star-add': () => void addStar(),
   'feedback-load': () => void feedback.load(),
   'feedback-send': (v) => void sendFeedback(v as FeedbackType),
   'feedback-cancel': (v) => {

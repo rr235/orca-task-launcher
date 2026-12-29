@@ -3,7 +3,7 @@
 // .github/workflows/label-feedback.yml knows the type by the first heading.
 
 export const FEEDBACK_REPO = 'rr235/orca-task-radar'
-const REPO_URL = `https://github.com/${FEEDBACK_REPO}`
+export const REPO_URL = `https://github.com/${FEEDBACK_REPO}`
 /** The reporter's own issues, to see whether one was created. */
 export const MY_ISSUES_URL = `${REPO_URL}/issues?q=${encodeURIComponent('is:issue author:@me')}`
 

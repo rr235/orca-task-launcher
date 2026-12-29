@@ -471,7 +471,8 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 .bug-form h3 { color: var(--hue); }
 .bug-form .primary { background: var(--hue); }
 .bug-form .primary:hover { background: color-mix(in srgb, var(--hue) 86%, var(--ink)); }
-.feedback-pop .contents { padding-bottom: 0; }
+:is(.feedback-pop, .star-pop) .contents { padding-bottom: 0; }
+.star-pop .primary { gap: 6px; }
 .ask { display: block; margin-bottom: 11px; }
 .ask > span { display: block; margin-bottom: 5px; font-size: .772rem; font-weight: var(--weight); color: var(--muted); }
 .required { margin-left: 3px; font-weight: inherit; color: var(--berry); }

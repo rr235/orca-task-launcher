@@ -33,6 +33,7 @@ import { newSessionForm, newSessionList } from './new-session-view'
 import { projectLogo, projectOption } from './project-view'
 import { newButton, sectionView } from './section-view'
 import { agentImage, allAgents, botsSection, favouritesSection, sessionsSection } from './session-view'
+import { starView } from './star'
 import { workflowForm, workflowProjects } from './workflow-form-view'
 import { colorPicker, manageButton, workflowBody } from './workflow-view'
 
@@ -286,6 +287,7 @@ const feedbackButton = ({ popover }: State, type: FeedbackType, glyph: IconName)
   `<button class="square" ${act('popover', type)} ${expanded(popover === type)} aria-haspopup="dialog" ${tip(FEEDBACK_FORMS[type].title)}>${icon(glyph, 12)}</button>`
 /** The theme button and the feedback forms, under the commands. */
 const bottomRow = (state: State): string => `<footer class="bottom-row" data-key="bottom-row">${themeButton(state)}
+    <button class="square" ${act('popover', 'star')} ${expanded(state.popover === 'star')} aria-haspopup="dialog" ${tip('Star on GitHub')}>${icon('star', 13)}</button>
     ${feedbackButton(state, 'feature', 'rocket')}
     ${feedbackButton(state, 'bug', 'bug')}
   </footer>`
@@ -416,6 +418,8 @@ export function popoverView(state: State): string {
     content = viewSettings(state)
   } else if (isFeedback(popover)) {
     ;({ title, content, footer } = feedbackView(state.feedback, popover))
+  } else if (popover === 'star') {
+    ;({ title, content, footer } = starView(state.star))
   } else if (form) {
     ;({ title, content, footer } = form)
   } else if (picker) {

@@ -210,5 +210,9 @@ declare module 'orca' {
     'feedback.about': { output: FeedbackAbout }
     /** Posts the form as a public issue of the plugin's own repo, as the account `gh` is signed in to. */
     'feedback.send': { input: { type: FeedbackType; values: FeedbackValues }; output: FeedbackAnswer }
+    /** Whether the account `gh` is signed in to starred the plugin's own repo. */
+    'star.given': { output: boolean }
+    /** Stars it as that account, and gives what went wrong, or null. */
+    'star.add': { output: string | null }
   }
 }

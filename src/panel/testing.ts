@@ -70,6 +70,8 @@ export function openStore(answers: Answers = {}, kept = new Map<string, unknown>
     'project.picture': () => null,
     'feedback.about': () => ({ account: { login: 'octocat' }, values: { version: '1.2.3', 'orca-version': '1.4.323', os: 'macOS 27.0.1' } }),
     'feedback.send': () => ({ kind: 'created', number: 64, url: 'https://github.com/rr235/orca-task-radar/issues/64' }),
+    'star.given': () => true,
+    'star.add': () => null,
     'workflows.load': () => ({ workflows: [], projects: [] }),
     ...answers
   }
