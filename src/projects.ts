@@ -1,10 +1,10 @@
 // Orca projects backed by GitHub repos. Plugins have no host method for projects, so the worker
-// asks the `orca` CLI and keeps the answer for a few minutes.
+// asks the `orca` CLI. The answer is kept only briefly, so a new project icon or name soon shows.
 import { run } from './cli'
 import { projectIcon, type StoredIcon } from './project-icons'
 import type { ProjectLook, ProjectRef } from './protocol'
 
-const CACHE_MS = 5 * 60 * 1000
+const CACHE_MS = 10 * 1000
 
 export type Project = { id?: string; displayName?: string; badgeColor?: string; repoIcon?: StoredIcon | null; providerIdentity?: { owner?: string; repo?: string } }
 
