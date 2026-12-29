@@ -55,7 +55,7 @@ Commands are not tested on Linux or Windows yet.
 Task Radar runs code on your machine, so Orca asks you to approve it. It:
 
 - reads issues and board fields with `gh`, signed in as you
-- posts a bug report or feature request to this repository, as your GitHub account, only when you press **Send**
+- posts a bug report or feature request to this repository, as your GitHub account, only when you press **Send** or Cmd/Ctrl+Enter in its form. A bug report includes your Task Radar, Orca and system versions
 - checks whether you starred this repository when you open the star popup, and stars it as your GitHub account only when you press **Star on GitHub**
 - creates and opens worktrees, and starts, renames and focuses sessions, through Orca
 - runs your saved commands in Orca terminals, and finds their URLs from the terminal output, `lsof` and `ps`

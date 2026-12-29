@@ -263,7 +263,7 @@ function openPopover(name: Exclude<Popover, null>): void {
     void newSession.load()
   }
   if (isFeedback(name)) {
-    void feedback.load()
+    void loadFeedback()
   }
   if (name === 'star') {
     void star.load()
@@ -287,13 +287,19 @@ async function startSession(): Promise<void> {
   }
 }
 
+/** Looks up the account, without which the form gives way to what to do about it. */
+async function loadFeedback(): Promise<void> {
+  await feedback.load()
+  if (isFeedback(state.popover)) {
+    focusIfLost(pop.querySelector<HTMLElement>('[data-feedback="title"], .primary'))
+  }
+}
+
 async function sendFeedback(type: FeedbackType): Promise<void> {
-  const created = await feedback.send(type)
-  if (created) {
+  if (await feedback.send(type)) {
     announce('Issue created.')
   }
-  // The form gave way to the new issue's link.
-  if (created && state.popover === type) {
+  if (state.popover === type) {
     focusIfLost(pop.querySelector<HTMLElement>('.primary'))
   }
 }
@@ -563,7 +569,7 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
   },
   'open-url': openUrl,
   'star-add': () => void addStar(),
-  'feedback-load': () => void feedback.load(),
+  'feedback-load': () => void loadFeedback(),
   'feedback-send': (v) => void sendFeedback(v as FeedbackType),
   'feedback-cancel': (v) => {
     feedback.discard(v as FeedbackType)
@@ -772,10 +778,14 @@ document.addEventListener('keydown', (event) => {
     void startSession()
     return
   }
-  // Only with a modifier: the issue is public, and Enter alone is easily pressed.
-  if (key === 'Enter' && (event.metaKey || event.ctrlKey) && target.closest('.feedback-form') && isFeedback(state.popover)) {
+  // From a field only with a modifier: the issue is public, and Enter alone is easily pressed. Once per press, as an
+  // answer can come while the key is still down.
+  const sends = target.matches('[data-action="feedback-send"]') || ((event.metaKey || event.ctrlKey) && target.closest('.feedback-form'))
+  if (key === 'Enter' && sends && isFeedback(state.popover)) {
     event.preventDefault()
-    void sendFeedback(state.popover)
+    if (!event.repeat) {
+      void sendFeedback(state.popover)
+    }
     return
   }
   const inForm = Boolean(target.closest('.wf-editor'))

@@ -176,7 +176,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   const persist = () => local.set(SAVED_KEY, saved)
   const workflows = workflowStore({ orca, local, keepProject, changed, formDone })
   const newSession = newSessionStore({ orca, changed, keepProject, shownProject: () => state.project?.id, report: (problem) => set({ sessionError: state.popover === 'new-session' ? null : problem }) })
-  const feedback = feedbackStore({ orca, local, changed, posted: () => isFeedback(saved.form) && update({ form: null }) })
+  const feedback = feedbackStore({ orca, local, changed, posted: (type) => saved.form === type && update({ form: null }) })
   const star = starStore({ orca, changed })
   const saveFailed = (): void => {
     state.error = 'Could not save the prompt template.'

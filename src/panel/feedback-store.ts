@@ -1,5 +1,5 @@
 // What the bug report and feature request popovers hold: what was typed, who it would be posted as, and how posting went.
-import { FEEDBACK_FORMS, feedbackProblem, isFeedback, type FeedbackType, type FeedbackValues } from '../feedback-forms'
+import { FEEDBACK_FORMS, feedbackProblem, type FeedbackType, type FeedbackValues } from '../feedback-forms'
 import type { FeedbackAbout } from '../protocol'
 import type { Deps } from './store'
 
@@ -17,7 +17,10 @@ export type FeedbackState = {
   /** The issues just created, until their popover closes. */
   created: Partial<Record<FeedbackType, { number: number; url: string }>>
 }
-type Kept = Partial<Pick<FeedbackState, 'drafts' | 'sending'>>
+type Kept = Partial<Pick<FeedbackState, 'drafts'>> & {
+  /** The forms whose issue can exist all the same: Orca can close the page while one is on its way. */
+  unconfirmed?: FeedbackType[]
+}
 
 const UNCONFIRMED: FeedbackError = { message: 'Could not confirm that the issue was created. Check GitHub before trying again.', check: true }
 
@@ -27,7 +30,7 @@ export const canSend = ({ about, loading, sending }: FeedbackState): boolean => 
 
 type Options = Pick<Deps, 'orca' | 'local' | 'changed'> & {
   /** The form that was open became an issue, so it does not open again with the panel. */
-  posted: () => void
+  posted: (type: FeedbackType) => void
 }
 
 export function feedbackStore({ orca, local, changed, posted }: Options) {
@@ -37,11 +40,14 @@ export function feedbackStore({ orca, local, changed, posted }: Options) {
     about: null,
     loading: false,
     sending: null,
-    // Orca closed the page while an issue was on its way: what came of it is not known.
-    errors: isFeedback(kept.sending ?? null) ? { [kept.sending as FeedbackType]: UNCONFIRMED } : {},
+    errors: Object.fromEntries((kept.unconfirmed ?? []).map((type) => [type, UNCONFIRMED])),
     created: {}
   }
-  const persist = () => local.set(KEY, { drafts: state.drafts, sending: state.sending } satisfies Kept)
+  function persist(): void {
+    const { drafts, sending, errors } = state
+    const unconfirmed = (Object.keys(FEEDBACK_FORMS) as FeedbackType[]).filter((type) => sending === type || errors[type]?.check)
+    local.set(KEY, { drafts, unconfirmed } satisfies Kept)
+  }
 
   /** Looks up the account and the versions, each time a form opens: the account can change meanwhile. */
   async function load(): Promise<void> {
@@ -93,7 +99,7 @@ export function feedbackStore({ orca, local, changed, posted }: Options) {
     if (answer.kind === 'created') {
       state.created[type] = { number: answer.number, url: answer.url }
       state.drafts[type] = {}
-      posted()
+      posted(type)
     } else {
       state.errors[type] = answer.kind === 'failed' ? { message: answer.message } : UNCONFIRMED
     }

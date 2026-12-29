@@ -67,6 +67,8 @@ test('a post that failed says why, and one GitHub may have taken is not called a
   assert.match(JSON.stringify(await send({ message: 'gh: Bad credentials (HTTP 401)' })), /gh auth login/)
   assert.deepEqual(await send({ timedOut: true }), { kind: 'unconfirmed' })
   assert.deepEqual(await send({ message: 'gh: Bad Gateway (HTTP 502)' }), { kind: 'unconfirmed' })
+  assert.deepEqual(await send({ message: 'Post "https://api.github.com/repos/rr235/orca-task-radar/issues": EOF' }), { kind: 'unconfirmed' })
+  assert.equal((await send({ message: 'error connecting to api.github.com' })).kind, 'failed')
   assert.deepEqual(await sendFeedback(fakeRun(() => '').run, silent, { type: 'bug', values: BUG }), { kind: 'unconfirmed' })
   const long = fakeRun(() => '')
   assert.equal((await sendFeedback(long.run, silent, { type: 'bug', values: { ...BUG, actual: 'x'.repeat(70000) } })).kind, 'failed')

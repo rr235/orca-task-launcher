@@ -1,7 +1,7 @@
 // The GitHub star of this plugin's own repo, given as the person signed in to `gh`.
 import type { run as runTool } from './cli'
 import { FEEDBACK_REPO } from './feedback-forms'
-import { ghProblem } from './issues'
+import { ghFailure } from './issues'
 
 type Run = typeof runTool
 const STAR = ['api', `user/starred/${FEEDBACK_REPO}`, '--hostname', 'github.com', '--silent']
@@ -15,6 +15,6 @@ export const addStar = (run: Run, log: (message: string) => void): Promise<strin
     () => null,
     (error: Error) => {
       log(`star.add: gh failed: ${error.message}`)
-      return ghProblem(error) ?? `GitHub did not add the star: ${error.message.replace(/^gh:\s*/, '')}`
+      return ghFailure(error, 'GitHub did not add the star')
     }
   )

@@ -6,7 +6,7 @@ import os from 'node:os'
 import process from 'node:process'
 import type { run as runTool } from './cli'
 import { FEEDBACK_REPO, feedbackBody, type FeedbackType, type FeedbackValues } from './feedback-forms'
-import { ghProblem } from './issues'
+import { ghFailure, ghProblem } from './issues'
 import { readPluginVersion } from './manifest'
 import type { FeedbackAbout, FeedbackAnswer } from './protocol'
 
@@ -59,13 +59,14 @@ export async function sendFeedback(run: Run, log: Log, { type, values }: { type:
     const input = JSON.stringify({ title: values.title?.trim(), body })
     answer = await run('gh', ['api', `repos/${FEEDBACK_REPO}/issues`, '--hostname', 'github.com', '--method', 'POST', '--input', '-'], SEND_TIMEOUT_MS, input)
   } catch (error) {
-    const { message, timedOut } = error as Error & { timedOut?: boolean }
+    const { message } = error as Error
     log(`feedback.send: gh failed: ${message}`)
-    // GitHub can have created it all the same, so this is no reason to send it again.
-    if (timedOut || /HTTP 5\d\d/.test(message)) {
-      return { kind: 'unconfirmed' }
+    // Only when GitHub refused it or was never reached is there surely no issue. After a timeout, a lost connection or
+    // a fault of GitHub's own there can be one, so that is no reason to send it again.
+    if (ghProblem(error as Error) || /HTTP 4\d\d|^error connecting to/.test(message)) {
+      return { kind: 'failed', message: ghFailure(error as Error, 'GitHub did not create the issue') }
     }
-    return { kind: 'failed', message: ghProblem(error as Error) ?? `GitHub did not create the issue: ${message.replace(/^gh:\s*/, '')}` }
+    return { kind: 'unconfirmed' }
   }
   try {
     const { number, html_url: url } = JSON.parse(answer) as { number?: unknown; html_url?: unknown }

@@ -279,13 +279,16 @@ export function ghProblem({ message = '', notFound }: { message?: string; notFou
   return /gh auth login|Bad credentials|HTTP 401/i.test(message) ? 'gh is not signed in. Run gh auth login in a terminal, then try again.' : null
 }
 
+/** What to fix, or else what failed and the reason `gh` gave. */
+export const ghFailure = (error: { message?: string; notFound?: boolean }, failed: string): string =>
+  ghProblem(error) ?? `${failed}: ${error.message?.replace(/^gh:\s*/, '') || 'unknown error'}`
+
 /** What the panel says when the issues cannot load, from the error the CLI run gave. */
 export function loadErrorMessage(error: { message?: string; notFound?: boolean }, tool: 'orca' | 'gh'): string {
-  const message = error.message ?? ''
   if (tool === 'orca') {
     return 'Could not reach the Orca CLI. Check that Orca is running, then try again.'
   }
-  return ghProblem(error) ?? `GitHub could not load the issues: ${message.replace(/^gh:\s*/, '') || 'unknown error'}`
+  return ghFailure(error, 'GitHub could not load the issues')
 }
 
 // Field types a board owner adds and fills in; the rest mirror the issue itself.
