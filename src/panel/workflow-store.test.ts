@@ -123,6 +123,30 @@ test('a form closed with nothing changed, or cancelled, starts afresh, after the
     assert.deepEqual([store.state.popover, state.draft], [null, null])
   }))
 
+test('each form keeps its own unsaved draft, after the panel reopened too', () =>
+  withWorkflows([workflow('a')], async ({ workflows, store, state, kept }) => {
+    const open = (panel: { store: Store }, id: string) => {
+      panel.store.set({ popover: `command:${id}` })
+      panel.store.workflows.edit(id || null, 'web')
+    }
+    open({ store }, '')
+    workflows.editDraft({ name: 'Build' })
+    open({ store }, 'a')
+    workflows.editDraft({ name: 'Other' })
+    await withWorkflows([workflow('a')], async (again) => {
+      open(again, '')
+      assert.equal(again.state.draft?.name, 'Build')
+      await again.workflows.setColor('a', 'green')
+      open(again, 'a')
+      assert.deepEqual([again.state.draft?.name, again.state.draft?.color], ['Other', 'green'])
+      again.workflows.close()
+      open(again, 'a')
+      assert.equal(again.state.draft?.name, 'Run a', 'a cancelled draft is gone')
+    }, kept)
+    open({ store }, '')
+    assert.equal(state.draft?.name, 'Build')
+  }))
+
 test('another form opened during a save stays open', () =>
   withWorkflows([workflow('a')], async ({ workflows, store, state, answers }) => {
     const save = held<null>()

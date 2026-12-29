@@ -266,7 +266,7 @@ function openPopover(name: Exclude<Popover, null>): void {
   if (command !== null) {
     workflows.edit(command || null, state.project?.id)
   }
-  const text = name === 'prompt' ? pop.querySelector('textarea') : null
+  const text = name === 'prompt' ? pop.querySelector('textarea') : pop.querySelector<HTMLInputElement>('.wf-name-field')
   focus(text ?? pop.querySelector<HTMLElement>('.color-pop [tabindex="0"], .pick-project[aria-pressed="true"]') ?? pop.querySelector('button'))
   text?.setSelectionRange(text.value.length, text.value.length)
 }

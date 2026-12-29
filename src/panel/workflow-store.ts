@@ -33,7 +33,9 @@ export type WorkflowState = {
 
 const LOAD_FAILED = 'Could not load the commands.'
 const SAVED_KEY = 'workflows'
-type Saved = Pick<WorkflowState, 'list' | 'projects' | 'mode' | 'draft'> & { /** The draft as its form opened, as JSON, to tell whether anything was changed. */ untouched?: string }
+/** `untouched` is the draft as its form opened, as JSON, to tell whether anything was changed. */
+type Kept = { draft: Draft; untouched: string }
+type Saved = Pick<WorkflowState, 'list' | 'projects' | 'mode' | 'draft'> & Partial<Pick<Kept, 'untouched'>> & { /** The unsaved drafts of the other forms, by command, and by '' for a new one. */ others?: Record<string, Kept> }
 
 /** What is missing before the form can be saved, or null. */
 export function draftProblem(draft: Draft): string | null {
@@ -90,12 +92,13 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
   // Which opening of the form shows, so a save that ends late leaves a newer one alone.
   let opened = 0
   let untouched = saved?.untouched ?? ''
+  const others = saved?.others ?? {}
 
   // An unsaved form is kept too: Orca closes the page whenever another sidebar tab shows.
   function commit(change: Partial<WorkflowState> = {}): void {
     Object.assign(state, change)
     const { list, projects, mode, draft } = state
-    local.set(SAVED_KEY, { list, projects, mode, draft, untouched } satisfies Saved)
+    local.set(SAVED_KEY, { list, projects, mode, draft, untouched, others } satisfies Saved)
     changed()
   }
 
@@ -196,6 +199,8 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
     changed()
   }
 
+  const edited = (): boolean => JSON.stringify(state.draft) !== untouched
+
   /** Starts the form for a workflow, or for a new one in `projectId`, with what was left in it the last time. */
   function edit(id: string | null, projectId = ''): void {
     if (state.draft && (state.draft.id ?? null) === id) {
@@ -203,6 +208,16 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
       return
     }
     ++opened
+    if (state.draft && edited()) {
+      others[state.draft.id ?? ''] = { draft: state.draft, untouched }
+    }
+    const kept = others[id ?? '']
+    if (kept) {
+      delete others[id ?? '']
+      untouched = kept.untouched
+      commit({ draft: kept.draft, formError: null })
+      return
+    }
     const w = state.list?.find((item) => item.id === id)
     const runnable = (project: string) => (state.projects.some((p) => p.id === project && p.path) ? project : '')
     const draft: Draft = w
@@ -226,6 +241,8 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
     }
     if (state.draft?.id === id) {
       editDraft({ color })
+    } else if (others[id]) {
+      others[id].draft.color = color
     }
     const { name, steps, projectId } = w
     const list = (state.list ?? []).map((item) => (item.id === id ? { ...item, color } : item))
@@ -248,7 +265,7 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
     if (state.saving) {
       drop()
     } else {
-      commit({ draft: JSON.stringify(state.draft) === untouched ? null : state.draft, choosingProject: false, formError: null })
+      commit({ draft: edited() ? state.draft : null, choosingProject: false, formError: null })
     }
   }
 
