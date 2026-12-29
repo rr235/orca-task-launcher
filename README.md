@@ -17,7 +17,7 @@ Your sessions, bots, GitHub issues and saved commands in one panel of Orca's sid
 
 Requires **Orca 1.4.274+** and **GitHub CLI (`gh`)** signed in with access to your repository.
 
-1. Install Task Radar from its [plugin page](https://onorca.dev/plugins/rr235/orca-task-launcher) in the Orca community catalog.
+1. Install Task Radar from its [plugin page](https://onorca.dev/plugins/rr235/orca-task-radar) in the Orca community catalog.
 2. In Orca's left sidebar, select a workspace of a project whose repository is on GitHub.
 3. Open **Task Radar**, the radar panel in the right sidebar.
 4. Press the play button on an issue to start it.

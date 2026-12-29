@@ -10,7 +10,7 @@ import { sameRepo, templateStore } from './template-store'
 import { workflowStore, type WorkflowState } from './workflow-store'
 import type { Tone } from '../tones'
 
-const NEW_ISSUE = 'https://github.com/rr235/orca-task-launcher/issues/new'
+const NEW_ISSUE = 'https://github.com/rr235/orca-task-radar/issues/new'
 const BUG_FORM = `${NEW_ISSUE}?template=bug_report.yml`
 export const FEATURE_FORM = `${NEW_ISSUE}?template=feature_request.yml`
 
