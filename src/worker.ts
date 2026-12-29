@@ -1,4 +1,4 @@
-// Serves the Task Launcher panel, runs its workflows and rewrites the agent's draft when an issue is started from Projects.
+// Serves the Task Radar panel, runs its workflows and rewrites the agent's draft when an issue is started from Projects.
 // Orca transpiles this file when it loads: no build step. Plugins have no host method for projects,
 // issues or worktree creation, so the worker asks the `orca` and `gh` CLIs, which run as the same
 // user. A hook failure passes, leaving Orca's default draft.
@@ -7,6 +7,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import {
   activeProjectId,
   botsOf,
+  looksByWorktree,
   BOARDS_QUERY,
   loadErrorMessage,
   openSessions,
@@ -24,10 +25,11 @@ import {
 } from './issues'
 import { pictureVersion, readPicture } from './bot-pictures'
 import { run } from './cli'
-import { focusTerminal } from './focus'
+import { focusTerminal, renameSession } from './focus'
 import { readPluginVersion } from './manifest'
 import { readProjectPicture } from './project-icons'
-import { listProjects, storedIcon } from './projects'
+import { launchSession, loadSessionChoices } from './new-session'
+import { listProjects, projectLooks, storedIcon } from './projects'
 import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type ProjectRef } from './protocol'
 import { openTabCounts } from './open-tabs'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
@@ -174,7 +176,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const found = botsOf(psJson)
     botFolders = new Map(found.map((bot) => [bot.worktreeId, bot.folder]))
     const bots = await Promise.all(found.map(async ({ folder, ...bot }) => ({ ...bot, picture: await pictureVersion(folder) })))
-    return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {}, open: openSessions(psJson, tabCounts), bots }
+    const looks = looksByWorktree(listJson, await projectLooks(log))
+    return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {}, open: openSessions(psJson, tabCounts, looks), bots }
   })
   orca.panels.handle('bot.picture', ({ worktreeId }) => readPicture(botFolders.get(worktreeId) ?? null))
   orca.panels.handle('projects.list', () => listProjects(log))
@@ -197,10 +200,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     await focusTerminal(orca.host, worktreeId, key).catch((error: Error) => log(`session.focus ${key}: ${error.message}`))
     return null
   })
+  orca.panels.handle('session.choices', () => loadSessionChoices(log))
+  orca.panels.handle('session.start', async (input) => {
+    await launchSession(input)
+    return null
+  })
+  orca.panels.handle('session.rename', async ({ worktreeId, key, name }) => {
+    await renameSession(worktreeId, key, name)
+    return null
+  })
   const workflows = workflowRunner(orca)
   orca.panels.handle('workflows.load', async () => {
-    const [list, projects] = await Promise.all([workflows.load(), workflowProjects()])
-    return { workflows: list, projects }
+    const [list, projects, looks] = await Promise.all([workflows.load(), workflowProjects(), projectLooks(log)])
+    return { workflows: list, projects: projects.map((project) => ({ ...project, ...looks.get(project.id) })) }
   })
   orca.panels.handle('workflow.start', ({ id }) => workflows.start(id))
   orca.panels.handle('workflow.show', ({ id }) => workflows.show(id))

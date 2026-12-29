@@ -21,6 +21,8 @@ import {
   parseBoards,
   parseRepoIssues,
   botsOf,
+  chatIdOf,
+  looksByWorktree,
   openSessions,
   sessionsFor,
   terminalHandleFor,
@@ -149,6 +151,7 @@ test('a terminal session focuses the live terminal in its tab and pane; a chat h
   assert.equal(terminalHandleFor(list, 'tab4:leaf4'), null)
   assert.equal(terminalHandleFor(list, 'structured-agent-session-s1:leaf1'), null)
   assert.equal(terminalHandleFor(JSON.stringify({ result: {} }), 'tab3:leaf3'), null)
+  assert.deepEqual([chatIdOf('structured-agent-session-s1:leaf1'), chatIdOf('tab3:leaf3')], ['s1', null])
 })
 
 test('Start creates a top-level worktree linked to the issue, sending the prompt to the agent', () => {
@@ -416,6 +419,7 @@ test('every agent icon ships with the plugin, and other agents have none', () =>
   for (const agent of ['claude', 'codex']) {
     readFileSync(new URL(`../${agentIcon(agent)}`, import.meta.url))
   }
+  assert.equal(agentIcon('claude-agent-teams'), agentIcon('claude'))
   assert.equal(agentIcon('gemini'), null)
   assert.equal(agentIcon(null), null)
 })
@@ -443,6 +447,11 @@ test('every open session shows, with an issue or without, and holds its place as
       ['t2:b', 'working', 'Web', 'main', 'main', null, []]
     ]
   )
+  // The project's icon comes by its id, as names can repeat; a folder outside any project has none.
+  const web = { id: 'github:acme/web', color: '#f6c945' }
+  const looks = looksByWorktree(JSON.stringify({ result: { worktrees: [{ id: 'r1::/web', projectId: web.id }, { id: 'r2::/made', projectId: 'repo:gone' }] } }), new Map([[web.id, web]]))
+  const looked = openSessions(JSON.stringify({ result: { worktrees: rows('done') } }), new Map(), looks)
+  assert.deepEqual(looked.filter((s) => s.projectLook).map((s) => [s.key, s.projectLook]), [['t1:a', web], ['t2:b', web]])
   assert.deepEqual(open('done').map((s) => s.key), open('working').map((s) => s.key))
   // Orca opens a terminal session's own tab, but only the workspace of a chat, which may show another tab.
   const chat = (id: string) => ({ paneKey: `structured-agent-session-${id}:p`, agentType: 'claude' })

@@ -2,7 +2,7 @@
 // asks the `orca` CLI and keeps the answer for a few minutes.
 import { run } from './cli'
 import { projectIcon, type StoredIcon } from './project-icons'
-import type { ProjectRef } from './protocol'
+import type { ProjectLook, ProjectRef } from './protocol'
 
 const CACHE_MS = 5 * 60 * 1000
 
@@ -42,6 +42,12 @@ export async function listProjects(log: (message: string) => void, refresh = fal
     log(`could not read Orca projects: ${(error as Error).message}`)
     throw new Error('Could not read your Orca projects.')
   }
+}
+
+/** How Orca shows every project, on GitHub or not, by project id; as last known when Orca cannot list them. */
+export async function projectLooks(log: (message: string) => void): Promise<Map<string, ProjectLook>> {
+  await listProjects(log).catch(() => undefined)
+  return new Map((cache?.stored ?? []).map((project) => [idOf(project), { id: idOf(project), ...projectLook(project) }]))
 }
 
 /** The icon Orca stores for a project, its picture included. */
