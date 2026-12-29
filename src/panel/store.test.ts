@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { BoardFields, IssueList, ProjectRef } from '../protocol'
-import { bugReportUrl, CACHED_ISSUES, filtersOf, startKey, templateOf } from './store'
+import { CACHED_ISSUES, filtersOf, startKey, templateOf } from './store'
 import { NEW_BRANCH } from './new-session-store'
 import { API, openSession, BOARD, held, issue, ISSUES, openStore, ready, SESSION, settle, WEB, type Panel } from './testing'
 
@@ -318,11 +318,6 @@ test('fields, their colours, and the search with the filters change as one step 
   store.toggleFilter('type', '=Task')
   store.clearSearchAndFilters()
   assert.deepEqual([store.state.search, filtersOf(store.state).type], ['', []])
-})
-
-test('the bug report carries the version when it is known', () => {
-  assert.match(bugReportUrl('1.2.3-beta+4'), /bug_report\.yml&version=1\.2\.3-beta%2B4$/)
-  assert.match(bugReportUrl(null), /bug_report\.yml$/)
 })
 
 test('open sessions refresh on each check in any project, stay known for the next opening, and a failed open says so', async () => {

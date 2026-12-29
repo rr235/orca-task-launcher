@@ -271,19 +271,21 @@ fragment Board on ProjectV2 {
   field(name: "Status") { ... on ProjectV2SingleSelectField { options { name } } }
 }`
 
+/** What to fix when `gh` is missing or signed out, or null for any other error. */
+export function ghProblem({ message = '', notFound }: { message?: string; notFound?: boolean }): string | null {
+  if (notFound) {
+    return 'The GitHub CLI (gh) was not found. Install it, run gh auth login, then try again.'
+  }
+  return /gh auth login|Bad credentials|HTTP 401/i.test(message) ? 'gh is not signed in. Run gh auth login in a terminal, then try again.' : null
+}
+
 /** What the panel says when the issues cannot load, from the error the CLI run gave. */
 export function loadErrorMessage(error: { message?: string; notFound?: boolean }, tool: 'orca' | 'gh'): string {
   const message = error.message ?? ''
   if (tool === 'orca') {
     return 'Could not reach the Orca CLI. Check that Orca is running, then try again.'
   }
-  if (error.notFound) {
-    return 'The GitHub CLI (gh) was not found. Install it, run gh auth login, then try again.'
-  }
-  if (/gh auth login|Bad credentials|HTTP 401/i.test(message)) {
-    return 'gh is not signed in. Run gh auth login in a terminal, then try again.'
-  }
-  return `GitHub could not load the issues: ${message.replace(/^gh:\s*/, '') || 'unknown error'}`
+  return ghProblem(error) ?? `GitHub could not load the issues: ${message.replace(/^gh:\s*/, '') || 'unknown error'}`
 }
 
 // Field types a board owner adds and fills in; the rest mirror the issue itself.

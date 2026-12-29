@@ -1,5 +1,6 @@
 // The panel <-> worker contract and the stored template shape, read by both sides.
 
+import type { FeedbackType, FeedbackValues } from './feedback-forms'
 import type { Tone } from './tones'
 
 /** The icon the project has in Orca. `version` changes when the picture does, and daily for one kept by address; `project.picture` has the picture itself. */
@@ -161,6 +162,11 @@ export type WorkflowStatus = Omit<Workflow, 'path' | 'urlTyped'> & { up: boolean
 export type WorkflowProject = { id: string; name: string; path: string | null } & Omit<ProjectLook, 'id'>
 export type WorkflowList = { workflows: WorkflowStatus[]; projects: WorkflowProject[] }
 
+/** Who a bug report or feature request would be posted as, or why it cannot be, and the versions sent with it, by field id. */
+export type FeedbackAbout = { account: { login: string } | { problem: string }; values: FeedbackValues }
+/** What came of posting one. `unconfirmed` means GitHub can have created the issue without saying so. */
+export type FeedbackAnswer = { kind: 'created'; number: number; url: string } | { kind: 'failed'; message: string } | { kind: 'unconfirmed' }
+
 declare module 'orca' {
   interface PluginRequests {
     /**
@@ -201,7 +207,8 @@ declare module 'orca' {
     /** Removes a workflow that does not run. */
     'workflow.delete': { input: { id: string }; output: null }
     'workflows.reorder': { input: { ids: string[] }; output: null }
-    /** The plugin's version from its manifest; null when it cannot be read. */
-    'plugin.version': { output: string | null }
+    'feedback.about': { output: FeedbackAbout }
+    /** Posts the form as a public issue of the plugin's own repo, as the account `gh` is signed in to. */
+    'feedback.send': { input: { type: FeedbackType; values: FeedbackValues }; output: FeedbackAnswer }
   }
 }

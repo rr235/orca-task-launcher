@@ -26,13 +26,9 @@ body:
     validations:
       required: true
   - type: textarea
-    id: steps
+    id: actual
     attributes:
-      label: Steps to reproduce
-      placeholder: |
-        1. Open the Task Radar panel
-        2. Start an issue
-        3. ...
+      label: Actual behaviour
     validations:
       required: true
   - type: textarea
@@ -42,9 +38,13 @@ body:
     validations:
       required: true
   - type: textarea
-    id: actual
+    id: steps
     attributes:
-      label: Actual behaviour
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Task Radar panel
+        2. Start an issue
+        3. ...
     validations:
       required: true
   - type: textarea

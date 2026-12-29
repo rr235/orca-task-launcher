@@ -24,9 +24,9 @@ const LSOF_ENV = { ...process.env, LC_CTYPE: process.platform === 'darwin' ? 'UT
 
 export type Tool = keyof typeof CANDIDATES
 
-function exec(file: string, args: string[], timeout: number, env = process.env): Promise<string> {
+function exec(file: string, args: string[], timeout: number, env = process.env, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { env, timeout, maxBuffer: 32 * 1024 * 1024 }, (error: Error | null, stdout: string, stderr: string) => {
+    const child = execFile(file, args, { env, timeout, maxBuffer: 32 * 1024 * 1024 }, (error: Error | null, stdout: string, stderr: string) => {
       if (error) {
         const notFound = (error as { code?: string }).code === 'ENOENT'
         reject(Object.assign(new Error(stderr.trim() || error.message), { notFound, timedOut: Boolean((error as { killed?: boolean }).killed) }))
@@ -34,15 +34,20 @@ function exec(file: string, args: string[], timeout: number, env = process.env):
       }
       resolve(stdout)
     })
+    if (input !== undefined) {
+      // A tool that is missing or ends early closes this first; the callback above says why.
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(input)
+    }
   })
 }
 
-/** stdout of `tool args`, from the first install location that exists. */
-export async function run(tool: Tool, args: string[], timeout = DEFAULT_TIMEOUT_MS): Promise<string> {
+/** stdout of `tool args`, given `input` on its stdin, from the first install location that exists. */
+export async function run(tool: Tool, args: string[], timeout = DEFAULT_TIMEOUT_MS, input?: string): Promise<string> {
   let lastError: unknown = new Error(`${tool} was not found`)
   for (const file of CANDIDATES[tool]) {
     try {
-      return await exec(file, args, timeout, tool === 'lsof' ? LSOF_ENV : undefined)
+      return await exec(file, args, timeout, tool === 'lsof' ? LSOF_ENV : undefined, input)
     } catch (error) {
       lastError = error
       if (!(error as { notFound?: boolean }).notFound) {

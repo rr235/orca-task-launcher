@@ -1,4 +1,4 @@
-// The plugin's own version, for the panel's bug report link. Orca installs the manifest beside src/,
+// The plugin's own version, for a bug report. Orca installs the manifest beside src/,
 // and plugins have no host method that reports their version.
 import { readFile } from 'node:fs/promises'
 

@@ -1,8 +1,9 @@
 // Puts the panel on the page: draws the state, and turns presses, typing, keys and drags into store calls.
+import { isFeedback, type FeedbackType } from '../feedback-forms'
 import { noFilters, type FilterKey, type GroupKey, type SortKey } from './list'
 import { morph } from './morph'
 import { NEW_BRANCH, type NewSessionKey } from './new-session-store'
-import { bugReportUrl, createStore, editingCommand, FEATURE_FORM, ISSUES_PER_PAGE, menuRow, pickingColor, type FieldTone, type LocalStore, type Popover, type Section } from './store'
+import { createStore, editingCommand, ISSUES_PER_PAGE, menuRow, pickingColor, type FieldTone, type LocalStore, type Popover, type Section } from './store'
 import type { Surface } from '../protocol'
 import type { Tone } from '../tones'
 import { bodyView, footView, headView, popoverView } from './view'
@@ -58,7 +59,7 @@ async function thumbnail(url: string): Promise<string> {
 }
 
 const store = createStore({ orca, local, changed: draw, thumbnail })
-const { state, workflows, newSession } = store
+const { state, workflows, newSession, feedback } = store
 
 // ---- drawing ----
 
@@ -262,11 +263,14 @@ function openPopover(name: Exclude<Popover, null>): void {
   if (name === 'new-session') {
     void newSession.load()
   }
+  if (isFeedback(name)) {
+    void feedback.load()
+  }
   const command = editingCommand(name)
   if (command !== null) {
     workflows.edit(command || null, state.project?.id)
   }
-  const text = name === 'prompt' ? pop.querySelector('textarea') : pop.querySelector<HTMLInputElement>('.wf-name-field')
+  const text = name === 'prompt' ? pop.querySelector('textarea') : pop.querySelector<HTMLInputElement>('.wf-name-field, [data-feedback="title"]')
   focus(text ?? pop.querySelector<HTMLElement>('.color-pop [tabindex="0"], .pick-project[aria-pressed="true"]') ?? pop.querySelector('button'))
   text?.setSelectionRange(text.value.length, text.value.length)
 }
@@ -278,6 +282,17 @@ async function startSession(): Promise<void> {
     }
     announce('Session started.')
     void store.check()
+  }
+}
+
+async function sendFeedback(type: FeedbackType): Promise<void> {
+  const created = await feedback.send(type)
+  if (created) {
+    announce('Issue created.')
+  }
+  // The form gave way to the new issue's link.
+  if (created && state.popover === type) {
+    focusIfLost(pop.querySelector<HTMLElement>('.primary'))
   }
 }
 
@@ -536,8 +551,12 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     field?.select()
   },
   'open-url': openUrl,
-  feature: () => openUrl(FEATURE_FORM),
-  bug: () => openUrl(bugReportUrl(state.version)),
+  'feedback-load': () => void feedback.load(),
+  'feedback-send': (v) => void sendFeedback(v as FeedbackType),
+  'feedback-cancel': (v) => {
+    feedback.discard(v as FeedbackType)
+    closePopover()
+  },
 
   'wf-open': (v) => {
     workflows.toggleOpen(v)
@@ -640,6 +659,10 @@ document.addEventListener('click', (event) => {
 document.addEventListener('input', (event) => {
   const field = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
   const { value } = field
+  if (field.dataset.feedback && isFeedback(state.popover)) {
+    feedback.edit(state.popover, field.dataset.feedback, value)
+    return
+  }
   switch (field.dataset.input ?? field.dataset.field) {
     case 'search':
       store.set({ search: value })
@@ -735,6 +758,12 @@ document.addEventListener('keydown', (event) => {
   if (key === 'Enter' && (event.metaKey || event.ctrlKey || target.matches('.new-branch')) && target.closest('.new-session-pop')) {
     event.preventDefault()
     void startSession()
+    return
+  }
+  // Only with a modifier: the issue is public, and Enter alone is easily pressed.
+  if (key === 'Enter' && (event.metaKey || event.ctrlKey) && target.closest('.feedback-form') && isFeedback(state.popover)) {
+    event.preventDefault()
+    void sendFeedback(state.popover)
     return
   }
   const inForm = Boolean(target.closest('.wf-editor'))

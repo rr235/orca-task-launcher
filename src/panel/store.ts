@@ -2,22 +2,15 @@
 // template, and how the list is viewed. The page only draws this state and calls these functions, so the
 // tests drive it without a page.
 import type { OrcaFrameApi } from 'orca/frame'
+import { isFeedback, type FeedbackType } from '../feedback-forms'
 import { NO_BOARDS } from '../issues'
 import { TEMPLATES_KEY, type BoardFields, type Bot, type Issue, type IssueList, type OpenSession, type ProjectRef, type Templates } from '../protocol'
+import { feedbackStore, type FeedbackState } from './feedback-store'
 import { noFilters, type FilterKey, type Filters, type GroupKey, type SortKey } from './list'
 import { newSessionStore, type NewSessionState } from './new-session-store'
 import { sameRepo, templateStore } from './template-store'
 import { workflowStore, type WorkflowState } from './workflow-store'
 import type { Tone } from '../tones'
-
-const NEW_ISSUE = 'https://github.com/rr235/orca-task-radar/issues/new'
-const BUG_FORM = `${NEW_ISSUE}?template=bug_report.yml`
-export const FEATURE_FORM = `${NEW_ISSUE}?template=feature_request.yml`
-
-/** The bug report form, with the plugin version filled in when it is known. */
-export function bugReportUrl(version: string | null): string {
-  return version ? `${BUG_FORM}&version=${encodeURIComponent(version)}` : BUG_FORM
-}
 
 // Issues shown at first and added by each "Show more": the filters always run over every loaded issue.
 export const ISSUES_PER_PAGE = 100
@@ -37,7 +30,7 @@ export type Theme = 'light' | 'dark'
 /** The sections of the panel that open and close, from the top. */
 export type Section = 'favourites' | 'bots' | 'sessions' | 'all' | 'workflows'
 /** `color:` and a command's id is the colour picker of that command, `command:` and its id its form, and `command:` alone the form of a new one. */
-export type Popover = 'project' | 'new-session' | 'prompt' | 'filter' | 'view' | `color:${string}` | `command:${string}` | `session:${string}` | null
+export type Popover = 'project' | 'new-session' | 'prompt' | 'filter' | 'view' | FeedbackType | `color:${string}` | `command:${string}` | `session:${string}` | null
 /** The row whose menu is open: the section it is in and the session's key, as `<section>:<key>`. */
 export const menuRow = (popover: Popover): string | null => (popover?.startsWith('session:') ? popover.slice('session:'.length) : null)
 /** The command whose colour picker is open, by id. */
@@ -55,7 +48,7 @@ export type Saved = {
   theme: Theme | null
   /** The sections that are open; any number can be. */
   openSections: Section[]
-  /** The command form that is open, which opens again with the panel. */
+  /** The command, bug report or feature request form that is open, which opens again with the panel. */
   form: Popover
   group: GroupKey
   sort: SortKey
@@ -137,10 +130,9 @@ export type State = {
   /** By project and issue number, so another project's issue of the same number is unaffected. */
   starting: Record<string, boolean>
   startErrors: Record<string, string>
-  /** This run's version from the worker, for the bug report link. */
-  version: string | null
   workflows: WorkflowState
   newSession: NewSessionState
+  feedback: FeedbackState
 }
 
 /** Values kept between openings, as JSON by key. */
@@ -182,6 +174,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   const persist = () => local.set(SAVED_KEY, saved)
   const workflows = workflowStore({ orca, local, keepProject, changed, formDone })
   const newSession = newSessionStore({ orca, changed, keepProject, shownProject: () => state.project?.id, report: (problem) => set({ sessionError: state.popover === 'new-session' ? null : problem }) })
+  const feedback = feedbackStore({ orca, local, changed, posted: () => isFeedback(saved.form) && update({ form: null }) })
   const saveFailed = (): void => {
     state.error = 'Could not save the prompt template.'
     changed()
@@ -209,15 +202,15 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     search: '',
     open: new Set(),
     limit: ISSUES_PER_PAGE,
-    popover: workflows.state.draft ? saved.form : null,
+    popover: workflows.state.draft || isFeedback(saved.form) ? saved.form : null,
     renaming: null,
     toneOf: null,
     allOptions: new Set(),
     starting: {},
     startErrors: {},
-    version: null,
     workflows: workflows.state,
-    newSession: newSession.state
+    newSession: newSession.state,
+    feedback: feedback.state
   }
 
   let disposed = false
@@ -642,7 +635,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
 
   /** Orca closes the page when another tab shows, such as to copy an address: an open form comes back with it. */
   function keepForm(): void {
-    saved.form = editingCommand(state.popover) === null ? null : state.popover
+    saved.form = editingCommand(state.popover) === null && !isFeedback(state.popover) ? null : state.popover
     persist()
   }
 
@@ -652,6 +645,9 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       void templates.flush().catch(saveFailed)
     }
     const left = editingCommand(state.popover) !== null && change.popover !== undefined && change.popover !== state.popover
+    if (isFeedback(state.popover) && change.popover !== undefined) {
+      feedback.closed(state.popover)
+    }
     Object.assign(state, change)
     if (change.popover !== undefined) {
       newSession.state.list = null
@@ -703,8 +699,9 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       })
     ]
     void templates.load().catch(() => {})
-    // Without an answer the link still opens the form, with the version left for the reporter.
-    void orca.plugin.request('plugin.version', undefined, { timeoutMs: 15000 }).then((version) => (state.version = version), () => {})
+    if (isFeedback(state.popover)) {
+      void feedback.load()
+    }
     // Without an answer the dropdown keeps the projects from the last opening.
     void orca.plugin.request('projects.list', undefined, { timeoutMs: 15000 }).then(showProjects, () => {})
     const stopWorkflows = workflows.run(() => saved.openSections.includes('workflows'))
@@ -718,5 +715,5 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
-  return { state, workflows, newSession, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
+  return { state, workflows, newSession, feedback, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
 }
