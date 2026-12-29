@@ -1,19 +1,18 @@
 import { assert, test } from 'orca/testing'
 import { bodyView, footView, headView, labelTone, popoverView } from './view'
 import { projectLogo } from './project-view'
-import { ISSUES_PER_PAGE, LABELS_FIELD, startKey, type Section, type SessionsTab, type State } from './store'
+import { ISSUES_PER_PAGE, LABELS_FIELD, startKey, type Section, type State } from './store'
 import { API, BOARD, issue, ISSUES, openSession, openStore, ready, SESSION, settle, WEB } from './testing'
 
 /** The words a view shows, without its tags. */
 const words = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 const rows = (html: string) => [...html.matchAll(/data-n="(\d+)"/g)].map(([, n]) => Number(n))
 
-const SECTIONS: Section[] = ['favourites', 'all', 'sessions', 'workflows']
+const SECTIONS: Section[] = ['favourites', 'bots', 'sessions', 'all', 'workflows']
 const panel = (state: State) => headView(state) + bodyView(state) + footView(state)
-/** What the section, or the tab of the sessions section, shows when it is the only one open. */
-const contentOf = (state: State, name: Section | SessionsTab) => {
-  const [section, sessionsTab] = name === 'bots' ? (['sessions', 'bots'] as const) : ([name, 'sessions'] as const)
-  const view = { ...state, saved: { ...state.saved, openSections: [section], sessionsTab } }
+/** What the section shows when it is the only one open. */
+const contentOf = (state: State, section: Section) => {
+  const view = { ...state, saved: { ...state.saved, openSections: [section] } }
   return /<div class="section-body">([^]*?)<\/div><\/div><\/section>/.exec(panel(view))?.[1] ?? ''
 }
 /** The titles of the panel and its sections, all closed. */
@@ -32,7 +31,7 @@ test('the list groups by status, smallest first, with each issue ready to start'
   assert.deepEqual(rows(html), [2, 3, 1])
   assert.match(words(html), /In progress 1 The picker on Safari #2 XS bug .* Backlog 1 Dark mode #3 A toggle switches the theme L ui app:web \+1/)
   assert.match(html, /data-action="start" data-value="2"/)
-  assert.equal(titles(state), 'Favourites Sessions Bots Issues Commands')
+  assert.equal(titles(state), 'Favourites Bots Sessions New Issues Commands New')
 })
 
 test('text from GitHub, Orca and the person is never markup', async () => {
@@ -50,7 +49,7 @@ test('text from GitHub, Orca and the person is never markup', async () => {
   state.sessionError = evil
   state.saved.favourites = [evil]
   const all = { ...state, saved: { ...state.saved, openSections: SECTIONS } }
-  for (const html of [bodyView(state), panel(all), panel({ ...all, saved: { ...all.saved, sessionsTab: 'bots' } }), ...(['project', 'prompt', 'filter', 'view'] as const).map((popover) => popoverView({ ...state, popover, toneOf: evil }))]) {
+  for (const html of [bodyView(state), panel(all), ...(['project', 'prompt', 'filter', 'view'] as const).map((popover) => popoverView({ ...state, popover, toneOf: evil }))]) {
     assert.ok(html.length > 100)
     assert.equal(/<img src=x/.test(html), false)
     assert.equal(/="[^"]*"'/.test(html), false)
@@ -71,7 +70,7 @@ test('a session shows its agents, one line for a worktree and branch of one name
   assert.match(words(bodyView(old.state)), /old-tree Open worktree/)
 })
 
-test('the Sessions tab lists every open session by project, without a GitHub project too', async () => {
+test('the Sessions section lists every open session by project, without a GitHub project too', async () => {
   const open = [
     openSession('a', { title: 'Tidy the notes', project: 'Notes', workspace: 'Vault', branch: null, agent: 'codex', state: 'waiting' }),
     openSession('b', { title: 'Fix the picker', issue: 2, state: 'working', workspace: 'issue-2', branch: 'fix/picker', subagents: [{ ...SESSION.agents[0]!, key: 'sub', title: 'Review' }] }),
@@ -88,7 +87,7 @@ test('the Sessions tab lists every open session by project, without a GitHub pro
   assert.match(contentOf({ ...store.state, saved: { ...store.state.saved, sessions: null } }, 'sessions'), /Loading sessions/)
 })
 
-test('the Bots tab lists every bot with its sessions, which the Sessions tab leaves out', async () => {
+test('the Bots section lists every bot with its sessions, which the Sessions section leaves out', async () => {
   const inBot = { worktreeId: 'folder:1', workspace: 'Helper', branch: null, project: 'Bots', bot: true }
   const open = [openSession('a', { ...inBot, title: 'Helper', state: 'working' }), openSession('b', { ...inBot, title: 'Weekly check' }), openSession('c', { title: 'Plan' })]
   const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [{ worktreeId: 'folder:2', name: 'Sweeper', picture: null }, { worktreeId: 'folder:1', name: 'Helper', picture: 'v1' }] }) })
@@ -108,7 +107,7 @@ test('the Bots tab lists every bot with its sessions, which the Sessions tab lea
   store.update({ sessions: open.slice(0, 2) })
   assert.match(words(contentOf(store.state, 'sessions')), /No open sessions/)
   store.update({ bots: [] })
-  assert.match(words(bots()), /No bots/)
+  assert.match(words(bots()), /A bot you add in Orca/)
   store.update({ bots: null })
   assert.match(words(bots()), /Loading bots/)
 })
@@ -123,15 +122,12 @@ test('an empty list says why, and only claims what the loaded issues show', asyn
   assert.match(words(bodyView(store.state)), /No open issues acme\/web has no open issues/)
 })
 
-test('without a list the panel says what is going on, and the feedback links and the commands stay but over a form, which takes the place of the sections', async () => {
+test('without a list the panel says what is going on, and the feedback links and the commands stay', async () => {
   const { state } = await opened({ 'project.active': () => ({ project: null, sessions: {}, open: [], bots: [] }) })
   assert.match(words(bodyView(state)), /No GitHub repository/)
   assert.match(bodyView({ ...state, list: null }), /Loading issues/)
   assert.match(bodyView({ ...state, list: null, error: 'Broken.' }), /Broken\.[^]*Try again/)
   assert.match(footView(state), /Commands[^]*data-action="feature"[^]*data-action="bug"/)
-  const form = { ...state, workflows: { ...state.workflows, mode: 'edit' as const } }
-  assert.equal(footView(form), '')
-  assert.equal(/data-action="(section|bug)"/.test(bodyView(form)), false)
   assert.match(words(popoverView({ ...state, popover: 'project' })), /^A API W Web$/)
   // The dropdown is there to pick one, and the prompt waits for a project.
   assert.match(words(bodyView(state)), /Issues Select a project No GitHub repository/)
@@ -198,7 +194,7 @@ test('the issues are those of the project in their dropdown, and the commands th
     'issues.load': ({ projectId }) => ready(projectId === API.id ? { project: API, issues: [issue(70)] } : {}),
     'workflows.load': () => ({ workflows: [command('x', WEB.id), command('y', 'idle')], projects: [{ id: WEB.id, name: 'Web', path: '/w' }, { id: 'idle', name: 'Idle', path: '/i' }] })
   })
-  assert.equal(titles(store.state), 'Favourites Sessions Bots Issues Commands Running', 'one of the two commands runs')
+  assert.equal(titles(store.state), 'Favourites Bots Sessions New Issues Commands Running New', 'one of the two commands runs')
   assert.deepEqual([...contentOf(store.state, 'workflows').matchAll(/data-key="workflow-(\w)"/g)].map(([, id]) => id), ['x', 'y'], 'the commands of every project')
   assert.match(contentOf(store.state, 'all'), /class="project" [^>]*data-value="project"[^]*?>Web<[^]*?data-value="prompt"[^]*?data-key="controls"/, 'the prompt stands beside the project')
   store.set({ popover: 'project' })
@@ -279,13 +275,42 @@ test('a session whose workspace has other tabs says so by its icon, in the sessi
   }
 })
 
+test('a session shows the icon of its project, and as a favourite after the title', async () => {
+  const picture = { id: 'repo:notes', icon: { type: 'picture', version: 'v1' } } as const
+  const open = [openSession('a', { title: 'Plan', otherTabs: true, projectLook: { id: WEB.id, color: '#f6c945' } }), openSession('b', { title: 'Fix', project: 'Notes', projectLook: picture }), openSession('c', { title: 'Loose' })]
+  const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [] }), 'project.picture': () => 'notes' })
+  open.forEach(({ key }) => store.toggleFavourite(key))
+  await settle()
+  assert.equal(store.state.saved.projectPictures['repo:notes']?.src, 'small notes', 'also of a project that is not on GitHub')
+  const sessions = contentOf(store.state, 'sessions')
+  assert.match(sessions, />Plan<\/span><span class="logo" style="--tone:#f6c945" aria-hidden="true">W<\/span><\/span><span class="path"><svg[^]*?<\/svg><span>Web<\/span><\/span><span class="path"><svg[^]*?<\/svg><span>main</)
+  assert.match(sessions, />Fix<\/span><span class="logo picture" aria-hidden="true"><img src="small notes" alt=""><\/span><\/span><span class="path"><svg[^]*?<\/svg><span>Notes</)
+  const favourites = contentOf(store.state, 'favourites')
+  assert.match(favourites, /<span class="tabs-img claude"><img[^>]*><\/span><span class="favourite-title">Plan<\/span><span class="logo"[^>]*>W<\/span>/)
+  assert.match(favourites, /<img class="agent-img"[^>]*><span class="favourite-title">Loose<\/span><\/button>/, 'without a project, nothing follows the title')
+})
+
+test('a right-click offers to rename a session, in the row it was made on, and not a bot', async () => {
+  const open = [openSession('t:a', { title: 'Plan' }), openSession('t:b', { worktreeId: 'folder:1', bot: true })]
+  const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [{ worktreeId: 'folder:1', name: 'Helper', picture: null }] }) })
+  store.toggleFavourite('t:a')
+  store.toggleFavourite('folder:1')
+  const menus = (id: Section) => [...contentOf(store.state, id).matchAll(/data-menu="([^"]*)"/g)].map(([, row]) => row)
+  assert.deepEqual([menus('favourites'), menus('sessions')], [['favourites:t:a'], ['sessions:t:a']])
+  assert.match(popoverView({ ...store.state, popover: 'session:favourites:t:a' }), /role="menuitem"[^>]*data-action="rename" data-value="favourites:t:a"/)
+  store.startRename('favourites:t:a')
+  assert.match(contentOf(store.state, 'favourites'), /<div class="favourite-main">[^]*<input class="rename"[^>]*value="Plan"/)
+  assert.equal(/class="rename"/.test(contentOf(store.state, 'sessions')), false)
+  assert.deepEqual(menus('bots'), [])
+})
+
 test('every section opens and closes, any number at a time, and stays so the next time', async () => {
   const first = openStore({ 'project.active': () => ({ project: WEB, sessions: {}, open: [openSession('a', { title: 'Plan' })], bots: [] }) })
   await settle()
   first.stop()
   const { store } = first
   const open = (state: State) => [...panel(state).matchAll(/data-action="section" data-value="(\w+)" aria-expanded="true"/g)].map(([, id]) => id)
-  assert.deepEqual(open(store.state), ['favourites', 'sessions', 'all'])
+  assert.deepEqual(open(store.state), ['favourites', 'bots', 'sessions', 'all'])
   assert.match(bodyView(store.state), /data-value="prompt"/)
   store.update({ openSections: ['sessions', 'workflows'] })
   assert.deepEqual(open(store.state), ['sessions', 'workflows'])
@@ -299,21 +324,15 @@ test('every section opens and closes, any number at a time, and stays so the nex
   assert.deepEqual(open(next.store.state), ['sessions', 'workflows'])
 })
 
-test('the sessions section shows one tab at a time, and the same one the next time', async () => {
-  const first = openStore({ 'project.active': () => ({ project: WEB, sessions: {}, open: [openSession('a', { title: 'Plan' })], bots: [{ worktreeId: 'folder:1', name: 'Helper', picture: null }] }) })
-  await settle()
-  first.stop()
-  const { state, update } = first.store
-  const selected = (of: State) => /id="(\w+)-tab"[^>]*aria-selected="true"/.exec(bodyView(of))?.[1]
-  assert.equal(selected(state), 'sessions')
-  assert.equal(/Helper/.test(bodyView(state)), false)
-  update({ sessionsTab: 'bots' })
-  assert.equal(selected(state), 'bots')
-  assert.match(bodyView(state), /Helper/)
-  assert.equal(/Plan/.test(bodyView(state)), false)
-  const next = openStore({}, first.kept)
-  next.stop()
-  assert.equal(selected(next.store.state), 'bots')
+test('the bots of a panel last opened when they were a tab open as its sessions section was', () => {
+  const sections = (openSections: Section[]) => {
+    const next = openStore({}, new Map<string, unknown>([['view', { openSections, sessionsTab: 'sessions' }]]))
+    next.stop()
+    assert.equal('sessionsTab' in next.store.state.saved, false)
+    return next.store.state.saved.openSections
+  }
+  assert.deepEqual(sections(['sessions', 'all']), ['sessions', 'all', 'bots'])
+  assert.deepEqual(sections(['all']), ['all'])
 })
 
 test('an open row continues its labels where the count was, and the details do not repeat them', async () => {

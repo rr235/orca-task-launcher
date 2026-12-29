@@ -5,6 +5,7 @@ import type { OrcaFrameApi } from 'orca/frame'
 import { NO_BOARDS } from '../issues'
 import { TEMPLATES_KEY, type BoardFields, type Bot, type Issue, type IssueList, type OpenSession, type ProjectRef, type Templates } from '../protocol'
 import { noFilters, type FilterKey, type Filters, type GroupKey, type SortKey } from './list'
+import { newSessionStore, type NewSessionState } from './new-session-store'
 import { sameRepo, templateStore } from './template-store'
 import { workflowStore, type WorkflowState } from './workflow-store'
 import type { Tone } from '../tones'
@@ -34,13 +35,15 @@ export type FieldTone = Tone | 'auto'
 
 export type Theme = 'light' | 'dark'
 /** The sections of the panel that open and close, from the top. */
-export type Section = 'favourites' | 'all' | 'sessions' | 'workflows'
-/** The lists that share the sessions section. */
-export type SessionsTab = 'sessions' | 'bots'
-/** `color:` and a command's id is the colour picker of that command. */
-export type Popover = 'project' | 'prompt' | 'filter' | 'view' | `color:${string}` | null
+export type Section = 'favourites' | 'bots' | 'sessions' | 'all' | 'workflows'
+/** `color:` and a command's id is the colour picker of that command, `command:` and its id its form, and `command:` alone the form of a new one. */
+export type Popover = 'project' | 'new-session' | 'prompt' | 'filter' | 'view' | `color:${string}` | `command:${string}` | `session:${string}` | null
+/** The row whose menu is open: the section it is in and the session's key, as `<section>:<key>`. */
+export const menuRow = (popover: Popover): string | null => (popover?.startsWith('session:') ? popover.slice('session:'.length) : null)
 /** The command whose colour picker is open, by id. */
 export const pickingColor = (popover: Popover): string | null => (popover?.startsWith('color:') ? popover.slice('color:'.length) : null)
+/** The command whose form is open, by id, or '' for a new one. */
+export const editingCommand = (popover: Popover): string | null => (popover?.startsWith('command:') ? popover.slice('command:'.length) : null)
 type ReadyIssueList = Extract<IssueList, { kind: 'ready' }>
 type CachedList = { list: ReadyIssueList; boards: BoardFields }
 
@@ -52,14 +55,17 @@ export type Saved = {
   theme: Theme | null
   /** The sections that are open; any number can be. */
   openSections: Section[]
-  sessionsTab: SessionsTab
+  /** The command form that is open, which opens again with the panel. */
+  form: Popover
   group: GroupKey
   sort: SortKey
   fields: string[]
   tones: Record<string, FieldTone>
   collapsed: string[]
-  /** Every open session as last seen, a bot's too, so the Sessions and Bots tabs open on it; null until first known. */
+  /** Every open session as last seen, a bot's too, so the Sessions and Bots sections open on it; null until first known. */
   sessions: OpenSession[] | null
+  /** The keys of the sessions in the order they were first seen. One that closed keeps its place, as all of them go and come back when Orca restarts. */
+  sessionOrder: string[]
   bots: Bot[] | null
   /** Each bot's picture made small, by workspace, with the version it was made from. */
   botPictures: Pictures
@@ -78,21 +84,23 @@ export type Saved = {
    */
   pick: { project: ProjectRef; activeId?: string | null } | null
 }
+const SESSIONS_REMEMBERED = 300
 const SAVED_KEY = 'view'
 const CACHE_KEY = 'issueLists'
 const defaults = (): Saved => ({
   theme: null,
-  openSections: ['favourites', 'all', 'sessions'],
-  sessionsTab: 'sessions',
+  openSections: ['favourites', 'bots', 'sessions', 'all'],
   group: 'status',
   sort: 'size',
   fields: [LABELS_FIELD, 'Size'],
   tones: {},
   collapsed: [],
   sessions: null,
+  sessionOrder: [],
   bots: null,
   botPictures: {},
   projectPictures: {},
+  form: null,
   favourites: [],
   filters: {},
   projects: [],
@@ -120,6 +128,8 @@ export type State = {
   open: Set<number>
   limit: number
   popover: Popover
+  /** The row whose session is being renamed, as `menuRow` names it, and the name typed so far. */
+  renaming: { row: string; name: string } | null
   /** The display field whose colours show in the View popover. */
   toneOf: string | null
   /** The filters that list every value they have, however many. */
@@ -130,6 +140,7 @@ export type State = {
   /** This run's version from the worker, for the bug report link. */
   version: string | null
   workflows: WorkflowState
+  newSession: NewSessionState
 }
 
 /** Values kept between openings, as JSON by key. */
@@ -142,8 +153,6 @@ export const filtersOf = (state: State): Filters => ({ ...noFilters(), ...(state
 export function issueProjects({ saved, project }: State): ProjectRef[] {
   return project && !saved.projects.some((p) => p.id === project.id) ? [...saved.projects, project] : saved.projects
 }
-/** Whether a command's form is open, which takes the place of the sections. */
-export const formShown = (state: State): boolean => state.workflows.mode === 'edit'
 export const themeOf = (state: State): Theme => state.saved.theme ?? state.orcaTheme
 
 /** The project's own template, else the default every project starts from. */
@@ -158,13 +167,21 @@ export function cacheEntry(list: ReadyIssueList, board: BoardFields): CachedList
   return { list: { ...list, issues, partial: Boolean(list.partial) || list.issues.length > issues.length }, boards: { ...board, values } }
 }
 
+/** What the last opening kept. An earlier version had the bots in a tab of the sessions section: they open as that did. */
+function savedView(local: LocalStore): Saved {
+  const { sessionsTab, ...kept } = (local.get(SAVED_KEY) ?? {}) as Partial<Saved> & { sessionsTab?: string }
+  const saved: Saved = { ...defaults(), ...kept }
+  return sessionsTab && saved.openSections.includes('sessions') ? { ...saved, openSections: [...saved.openSections, 'bots'] } : saved
+}
+
 export type Store = ReturnType<typeof createStore>
 
 export function createStore({ orca, local, changed, thumbnail }: Deps) {
-  const saved: Saved = { ...defaults(), ...(local.get(SAVED_KEY) as Partial<Saved> | null) }
+  const saved = savedView(local)
   const cache = (local.get(CACHE_KEY) ?? {}) as Record<string, CachedList>
   const persist = () => local.set(SAVED_KEY, saved)
-  const workflows = workflowStore({ orca, local, keepProject, changed })
+  const workflows = workflowStore({ orca, local, keepProject, changed, formDone })
+  const newSession = newSessionStore({ orca, changed, keepProject, shownProject: () => state.project?.id })
   const saveFailed = (): void => {
     state.error = 'Could not save the prompt template.'
     changed()
@@ -192,13 +209,15 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     search: '',
     open: new Set(),
     limit: ISSUES_PER_PAGE,
-    popover: null,
+    popover: workflows.state.draft ? saved.form : null,
+    renaming: null,
     toneOf: null,
     allOptions: new Set(),
     starting: {},
     startErrors: {},
     version: null,
-    workflows: workflows.state
+    workflows: workflows.state,
+    newSession: newSession.state
   }
 
   let disposed = false
@@ -284,10 +303,21 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     return request
   }
 
-  function showSessions({ open, bots }: { open: OpenSession[]; bots: Bot[] }): void {
+  // The names on their way to Orca, by session: until it has one, its answers still give the old name.
+  const names = new Map<string, string>()
+  /** Shows the open sessions, new ones last: Orca gives them by project, and does not say when each began. */
+  function showSessions({ open: found, bots }: { open: OpenSession[]; bots: Bot[] }): void {
+    const added = found.map((s) => s.key).filter((key) => !saved.sessionOrder.includes(key))
+    if (added.length) {
+      saved.sessionOrder = [...saved.sessionOrder, ...added].slice(-SESSIONS_REMEMBERED)
+    }
+    const places = new Map(saved.sessionOrder.map((key, i) => [key, i]))
+    const sorted = [...found].sort((a, b) => (places.get(a.key) ?? 0) - (places.get(b.key) ?? 0))
+    const open = sorted.map((s) => (names.has(s.key) ? { ...s, title: names.get(s.key) as string } : s))
     if (JSON.stringify([open, bots]) !== JSON.stringify([saved.sessions, saved.bots])) {
       update({ sessions: open, bots })
     }
+    loadIcons()
     void loadBotPictures(new Map(bots.flatMap(({ worktreeId, picture }) => (picture ? [[worktreeId, picture] as const] : []))))
   }
 
@@ -327,9 +357,15 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   const loadBotPictures = pictureLoader('botPictures', (worktreeId) => orca.plugin.request('bot.picture', { worktreeId }, { timeoutMs: 15000 }))
   const loadProjectPictures = pictureLoader('projectPictures', (projectId) => orca.plugin.request('project.picture', { projectId }, { timeoutMs: 20000 }))
 
+  /** The pictures of the projects in the dropdowns and of those with an open session, together: any other is dropped. */
+  function loadIcons(): void {
+    const looks = [...saved.projects, ...(newSession.state.choices?.projects ?? []), ...workflows.state.projects, ...(saved.sessions ?? []).flatMap((s) => s.projectLook ?? [])]
+    void loadProjectPictures(new Map(looks.flatMap(({ id, icon }) => (icon?.type === 'picture' ? [[id, icon.version] as const] : []))))
+  }
+
   function showProjects(projects: ProjectRef[]): void {
     update({ projects })
-    void loadProjectPictures(new Map(projects.flatMap(({ id, icon }) => (icon?.type === 'picture' ? [[id, icon.version] as const] : []))))
+    loadIcons()
   }
 
   async function load(): Promise<void> {
@@ -496,6 +532,44 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
+  const sessionIn = (row: string): OpenSession | undefined => saved.sessions?.find((s) => s.key === row.slice(row.indexOf(':') + 1))
+  /** Makes the session's name in the row a field. */
+  function startRename(row: string): void {
+    const session = sessionIn(row)
+    state.popover = null
+    state.renaming = session ? { row, name: session.title } : null
+    changed()
+  }
+
+  /** Gives the session the typed name, in Orca too. A blank or unchanged one leaves it as it is. */
+  async function saveRename(): Promise<void> {
+    const { renaming } = state
+    const session = renaming && sessionIn(renaming.row)
+    const name = renaming?.name.replace(/\s+/g, ' ').trim()
+    state.renaming = null
+    if (!session || !name || name === session.title) {
+      changed()
+      return
+    }
+    const { key, worktreeId, title } = session
+    const show = (to: string) => update({ sessions: (saved.sessions ?? []).map((s) => (s.key === key ? { ...s, title: to } : s)) })
+    state.sessionError = null
+    names.set(key, name)
+    show(name)
+    try {
+      await orca.plugin.request('session.rename', { worktreeId, key, name }, { timeoutMs: 20000 })
+    } catch {
+      // A later rename of the same session has the say.
+      if (names.get(key) === name) {
+        state.sessionError = 'Could not rename the session.'
+        show(title)
+      }
+    }
+    if (names.get(key) === name) {
+      names.delete(key)
+    }
+  }
+
   /** Shows the project's issues, until the person moves to another project in Orca. */
   function pickProject(id: string): void {
     state.popover = null
@@ -554,12 +628,33 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     changed()
   }
 
+  /** Closes the form of a command, if it is what shows. */
+  function formDone(): void {
+    if (editingCommand(state.popover) !== null) {
+      state.popover = null
+      keepForm()
+    }
+  }
+
+  /** Orca closes the page when another tab shows, such as to copy an address: an open form comes back with it. */
+  function keepForm(): void {
+    saved.form = editingCommand(state.popover) === null ? null : state.popover
+    persist()
+  }
+
   /** Changes what lasts only while the panel is open, and redraws. */
-  function set(change: Partial<Pick<State, 'search' | 'sessionError' | 'orcaTheme' | 'limit' | 'popover' | 'toneOf'>>): void {
+  function set(change: Partial<Pick<State, 'search' | 'sessionError' | 'orcaTheme' | 'limit' | 'popover' | 'renaming' | 'toneOf'>>): void {
     if (state.popover === 'prompt' && change.popover !== undefined && change.popover !== 'prompt') {
       void templates.flush().catch(saveFailed)
     }
+    const left = editingCommand(state.popover) !== null && change.popover !== undefined && change.popover !== state.popover
     Object.assign(state, change)
+    if (change.popover !== undefined) {
+      keepForm()
+    }
+    if (left) {
+      workflows.hide()
+    }
     if (change.search !== undefined) {
       state.limit = ISSUES_PER_PAGE
     }
@@ -618,5 +713,5 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
-  return { state, workflows, run, load, retry, check, start, openSession, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
+  return { state, workflows, newSession, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
 }

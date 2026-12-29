@@ -13,7 +13,7 @@ give your agent a prompt, and start working in a dedicated branch and worktree.
 - **Use your prompt from Tasks too.** Starting an issue from Orca’s Tasks view fills the agent’s input with your template, ready to edit.
 - **Find what matters.** Filter by session, label, issue type, assignee, milestone or author, and by status and size when you use GitHub Projects. Search by title, number or label, and choose how the list groups and sorts.
 - **Keep track of progress.** See each started issue’s agent sessions by name, with their worktree and branch, and jump straight into the one at work.
-- **See every open session.** The Sessions tab lists each agent session open in Orca, in any project, whether an issue started it or not, and the Bots tab beside it lists your Orca bots with theirs. Press one to open it. Press the star beside a session or a bot to keep it in the Favourites at the top. Press a section's title bar, or the plus or minus at its end, to open or close it.
+- **See every open session.** The Sessions section lists each agent session open in Orca, in any project, whether an issue started it or not, and the Bots section above it lists your Orca bots with theirs. Press one to open it. Press the star beside a session or a bot to keep it in the Favourites at the top. Right-click a session to rename it, in Orca too. Press New to start one in any project, with the agent and first message you choose. Press a section's title bar to open or close it.
 - **Bring in GitHub Projects.** Choose which available board fields appear alongside your issues.
 - **Run your commands.** Save what you often run in a project, one step or several in order, and run it with one click, whichever project is selected. See what is running, open its URL or terminal, and stop it.
 - **Match your Orca theme.** The panel takes its background and text colours from the theme you use. The sun or moon at the bottom left switches it between light and dark.
@@ -68,13 +68,13 @@ gh auth refresh -s read:project
 
 A command is one or more steps that run in order in one Orca terminal, in the project's main checkout.
 
-1. Open the **Commands** section at the bottom of the panel and press **New**.
+1. Press **New** in the **Commands** bar at the bottom of the panel.
 2. Choose the project, a name, a colour and the steps.
 3. Optionally, add the URL it serves. Without one, it is read from the server's output.
 4. Press **Create**, then **Run**.
 
 Commands of one project share a tab, split horizontally or vertically, unless you choose
-**Open a new tab**. Press a command's icon to change its colour, or the gear above the list to edit,
+**New tab**. Press a command's icon to change its colour, or the gear in the **Commands** bar to edit,
 reorder and delete commands.
 
 A green dot marks a running command. Finding a server that was started outside Task Launcher needs

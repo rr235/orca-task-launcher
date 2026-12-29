@@ -1,21 +1,31 @@
-// The favourites, and the section with the Sessions and Bots tabs, as HTML. Sessions lists every agent session open
+// The Favourites, Bots and Sessions sections as HTML. Sessions lists every agent session open
 // in Orca, by project, whether an issue started it or not; Bots lists Orca's bots with theirs.
 import { agentIcon, agentLabel, stateOf } from '../issues'
 import type { AgentSession, Bot, OpenSession } from '../protocol'
-import { act, empty, esc, on, pressed, tip } from './html'
+import { act, empty, esc, expanded, on, pressed, tip } from './html'
 import { icon } from './icons'
-import { sectionView, tabbedSection } from './section-view'
-import { type SessionsTab, type State } from './store'
+import { projectLogo } from './project-view'
+import { newButton, sectionView } from './section-view'
+import type { State } from './store'
 
 const STATE_NAMES: Record<OpenSession['state'], string> = { working: 'Working', waiting: 'Waiting', idle: 'Idle' }
 
 export function agentImage(agent: string | null, size: number): string {
   const file = agentIcon(agent)
-  return file ? `<img class="agent-img" alt="" width="${size}" height="${size}" src="../../${file}">` : icon('prompt', size)
+  if (file) {
+    return `<img class="agent-img" alt="" width="${size}" height="${size}" src="../../${file}">`
+  }
+  // Grok's mark is black or white, by the theme.
+  return agent === 'grok' ? icon('grok', size, 'agent-img') : icon('prompt', size)
 }
 
+/** The class that gives the outline of a tab the colour of the agent. */
+const TAB_COLORS: Record<string, string> = { claude: 'claude', 'claude-agent-teams': 'claude', codex: 'codex', grok: 'grok' }
 /** The session's agent; half of it joined to the outline of a tab when its workspace has other tabs. */
-const sessionImage = (s: OpenSession): string => (s.otherTabs ? `<span class="tabs-img${s.agent === 'claude' || s.agent === 'codex' ? ` ${s.agent}` : ''}">${agentImage(s.agent, 13)}</span>` : agentImage(s.agent, 13))
+const sessionImage = (s: OpenSession): string => (s.otherTabs ? `<span class="tabs-img${s.agent && s.agent in TAB_COLORS ? ` ${TAB_COLORS[s.agent]}` : ''}">${agentImage(s.agent, 13)}</span>` : agentImage(s.agent, 13))
+/** The icon of the session's project in Orca, or nothing for a folder outside any project. */
+const projectImage = (state: State, s: OpenSession): string =>
+  s.projectLook ? projectLogo({ name: s.project, ...s.projectLook }, state.saved.projectPictures[s.projectLook.id]?.src) : ''
 /** What a press on the session does. */
 const openHint = (s: OpenSession): string => (s.otherTabs ? `Open the workspace of ${s.title}, which has several tabs open` : `Open ${s.title}`)
 
@@ -29,6 +39,12 @@ function botImage(state: State, worktreeId: string): string {
 export const allAgents = (agents: AgentSession[], depth = 0): { agent: AgentSession; depth: number }[] =>
   agents.flatMap((agent) => [{ agent, depth }, ...allAgents(agent.subagents ?? [], depth + 1)])
 
+/** The row's button, or while its session is renamed, the same row with a field for the name, which no button can hold. */
+const rowMain = (state: State, row: string, name: string, attributes: string, content: (title: string) => string, title: string): string =>
+  state.renaming?.row === row
+    ? `<div class="${name}">${content(`<input class="rename" data-input="rename" maxlength="200" value="${esc(state.renaming.name)}" aria-label="Session name" autocomplete="off" spellcheck="false">`)}</div>`
+    : `<button class="${name}" ${attributes}>${content(title)}</button>`
+
 /** The dot after a session's title: green at work, amber when it needs the person, none while idle. */
 const stateDot = (state: OpenSession['state']): string =>
   state === 'idle' ? '' : `<span class="open-state ${state}" title="${STATE_NAMES[state]}"><span class="signal"></span><span class="sr">${STATE_NAMES[state]}</span></span>`
@@ -39,14 +55,14 @@ function star(state: State, key: string, name: string): string {
   return `<button class="square star" ${act('favourite', key)} ${pressed(picked)} ${tip(`${picked ? 'Remove' : 'Add'} ${name} ${picked ? 'from' : 'to'} favourites`)}>${icon('star', 13)}</button>`
 }
 
-type Favourite = { key: string; worktreeId: string; session: string; image: string; title: string; hint: string; state: OpenSession['state']; closed?: boolean }
+type Favourite = { key: string; /** A session, which can be renamed, and not a bot. */ named?: boolean; worktreeId: string; session: string; image: string; /** The icon of the session's project, after the title. */ project?: string; title: string; hint: string; state: OpenSession['state']; closed?: boolean }
 
 /** What a favourite shows: a session while it is open, or a bot, open or not. */
 function favouriteOf(state: State, key: string): Favourite | [] {
   const sessions = state.saved.sessions ?? []
   const s = sessions.find((one) => one.key === key && !one.bot)
   if (s) {
-    return { key, worktreeId: s.worktreeId, session: key, image: sessionImage(s), title: s.title, hint: s.otherTabs ? openHint(s) : `Open ${s.title} in ${s.project}`, state: s.state }
+    return { key, named: true, worktreeId: s.worktreeId, session: key, image: sessionImage(s), project: projectImage(state, s), title: s.title, hint: s.otherTabs ? openHint(s) : `Open ${s.title} in ${s.project}`, state: s.state }
   }
   const bot = state.saved.bots?.find((one) => one.worktreeId === key)
   if (!bot) {
@@ -60,8 +76,8 @@ function favouriteOf(state: State, key: string): Favourite | [] {
 
 /** The favourite sessions and bots, from any project. */
 export function favouritesSection(state: State): string {
-  const row = (f: Favourite) => `<div class="favourite${on(Boolean(f.closed), 'closed')}" data-key="favourite-${esc(f.key)}">
-      <button class="favourite-main" ${act('show-session', f.worktreeId)} data-part="${esc(f.session)}" title="${esc(f.hint)}">${f.image}<span class="favourite-title">${esc(f.title)}</span>${stateDot(f.state)}</button>${star(state, f.key, f.title)}
+  const row = (f: Favourite) => `<div class="favourite${on(Boolean(f.closed), 'closed')}" data-key="favourite-${esc(f.key)}"${f.named ? ` data-menu="favourites:${esc(f.key)}"` : ''}>
+      ${rowMain(state, `favourites:${f.key}`, 'favourite-main', `${act('show-session', f.worktreeId)} data-part="${esc(f.session)}" title="${esc(f.hint)}"`, (title) => `${f.image}${title}${f.project ?? ''}${stateDot(f.state)}`, `<span class="favourite-title">${esc(f.title)}</span>`)}${star(state, f.key, f.title)}
     </div>`
   return sectionView(state, 'favourites', 'Favourites', () => state.saved.favourites.flatMap((key) => favouriteOf(state, key)).map(row).join('') || '<p class="hint">Star a session or bot to keep it here.</p>')
 }
@@ -71,12 +87,12 @@ function sessionRow(state: State, s: OpenSession): string {
   const workspace = s.workspace === s.title ? '' : s.workspace
   // A branch says which workspace of the project it is; a folder without one goes by its own name.
   const home = s.bot ? workspace : s.branch || !workspace || workspace === s.project ? s.project : `${s.project} / ${workspace}`
-  const place = [home ? `${icon('folder', 12)}<span>${esc(home)}</span>` : '', s.branch ? `${icon('branch', 12)}<span>${esc(s.branch)}</span>` : ''].join('')
+  const line = (glyph: 'folder' | 'branch', text: string | null) => (text ? `<span class="path">${icon(glyph, 12)}<span>${esc(text)}</span></span>` : '')
   return `<article class="open-session" data-key="open-session-${esc(s.key)}">
-    <div class="open-line"><button class="open-main" ${open(s.key)} title="${esc(openHint(s))}">
+    <div class="open-line"${s.bot ? '' : ` data-menu="sessions:${esc(s.key)}"`}>${rowMain(state, `sessions:${s.key}`, 'open-main', `${open(s.key)} title="${esc(openHint(s))}"`, (title) => `
       ${s.bot ? botImage(state, s.worktreeId) : sessionImage(s)}
-      <span class="open-copy"><span class="open-title"><span class="open-name">${esc(s.title)}</span>${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${stateDot(s.state)}</span>${place && `<span class="path">${place}</span>`}</span>
-    </button>${s.bot ? star(state, s.worktreeId, s.workspace) : star(state, s.key, s.title)}</div>
+      <span class="open-copy"><span class="open-title">${title}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${s.bot ? '' : projectImage(state, s)}${stateDot(s.state)}</span>${line('folder', home)}${line('branch', s.branch)}</span>
+    `, `<span class="open-name">${esc(s.title)}</span>`)}${s.bot ? star(state, s.worktreeId, s.workspace) : star(state, s.key, s.title)}</div>
     ${allAgents(s.subagents)
       .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 11)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span>${stateOf(agent) === 'waiting' ? stateDot('waiting') : '<span class="signal live" role="img" aria-label="Working"></span>'}</button>`)
       .join('')}
@@ -94,7 +110,7 @@ function sessionList(state: State): string {
   if (!sessions) {
     return unknown(state, 'sessions')
   }
-  // The bots' own are in the Bots tab.
+  // The bots' own are under Bots.
   return sessions.filter((s) => !s.bot).map((s) => sessionRow(state, s)).join('') || empty('pulse', 'No open sessions', 'Start an issue, or open an agent anywhere in Orca, and it shows here.')
 }
 
@@ -113,17 +129,15 @@ function botList(state: State): string {
     return unknown(state, 'bots')
   }
   if (!bots.length) {
-    return empty('bot', 'No bots', 'A bot you add in Orca shows here.')
+    return '<p class="hint">A bot you add in Orca shows here.</p>'
   }
   return bots.map((bot) => (sessions ?? []).filter((s) => s.worktreeId === bot.worktreeId).map((s) => sessionRow(state, s)).join('') || closedBot(state, bot)).join('')
 }
 
-const TABS: readonly (readonly [SessionsTab, string])[] = [['sessions', 'Sessions'], ['bots', 'Bots']]
+const list = (rows: string): string => `<div class="issues" data-key="rows">${rows}</div>`
 
-/** The sessions and the bots as tabs of one section. */
-export function sessionsSection(state: State): string {
-  const { sessionsTab: shown } = state.saved
-  const tabs = `<div class="tabs" role="tablist" aria-label="Sessions and bots">${TABS.map(([tab, name]) => `<button class="tab" role="tab" id="${tab}-tab" ${act('tab', tab)} aria-selected="${tab === shown}" aria-controls="sessions-panel" tabindex="${tab === shown ? 0 : -1}">${name}</button>`).join('')}</div>`
-  return tabbedSection(state, 'sessions', 'sessions and bots', tabs, () => `<div id="sessions-panel" role="tabpanel" aria-labelledby="${shown}-tab" data-key="${shown}">
-    <div class="issues" data-key="rows">${shown === 'bots' ? botList(state) : sessionList(state)}</div></div>`)
-}
+/** The bots, without a New button: they are made in Orca. */
+export const botsSection = (state: State): string => sectionView(state, 'bots', 'Bots', () => list(botList(state)))
+
+export const sessionsSection = (state: State): string =>
+  sectionView(state, 'sessions', 'Sessions', () => list(sessionList(state)), '', newButton('new-session', state.popover === 'new-session', 'New session'))

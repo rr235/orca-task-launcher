@@ -1,5 +1,5 @@
 // The Workflows side of the panel's state: the saved workflows with their run states, and the
-// form or the manage view open over the list.
+// draft of the form in its popover.
 import type { OrcaFrameApi } from 'orca/frame'
 import type { WorkflowLayout, WorkflowProject, WorkflowStatus } from '../protocol'
 import type { Tone } from '../tones'
@@ -13,7 +13,7 @@ const FAST_POLL_MS = 2000
 const START_CHECKS = 10
 
 export type Draft = { id?: string; name: string; color?: Tone; projectId: string; steps: string[]; url: string; layout: WorkflowLayout; newTab: boolean }
-export type Mode = 'list' | 'manage' | 'edit'
+export type Mode = 'list' | 'manage'
 
 export type WorkflowState = {
   /** Null until the first answer. */
@@ -23,7 +23,10 @@ export type WorkflowState = {
   open: Set<string>
   pending: Record<string, 'start' | 'stop'>
   mode: Mode
+  /** What the form holds; kept when it closes without Cancel, unless nothing was changed. */
   draft: Draft | null
+  /** Whether the list of projects is open over the form. */
+  choosingProject: boolean
   formError: string | null
   saving: boolean
 }
@@ -59,9 +62,11 @@ type WorkflowDeps = {
   changed: () => void
   /** Keeps the selected project while a request brings a terminal to the front. */
   keepProject: <T>(request: Promise<T>) => Promise<T>
+  /** Takes the form off the panel once it is saved or cancelled. */
+  formDone: () => void
 }
 
-export function workflowStore({ orca, local, changed, keepProject }: WorkflowDeps) {
+export function workflowStore({ orca, local, changed, keepProject, formDone }: WorkflowDeps) {
   const saved = local.get(SAVED_KEY) as Saved | null
   const state: WorkflowState = {
     list: saved?.list ?? null,
@@ -69,8 +74,10 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
     error: null,
     open: new Set(),
     pending: {},
-    mode: saved?.mode ?? 'list',
+    // An earlier version kept the open form as a mode.
+    mode: saved?.mode === 'manage' ? 'manage' : 'list',
     draft: saved?.draft ?? null,
+    choosingProject: false,
     formError: null,
     saving: false
   }
@@ -82,6 +89,8 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
   let unsaved = 0
   // Which opening of the form shows, so a save that ends late leaves a newer one alone.
   let opened = 0
+  // The draft as the form opened, to tell whether anything was changed.
+  let untouched = ''
 
   // An unsaved form is kept too: Orca closes the page whenever another sidebar tab shows.
   function commit(change: Partial<WorkflowState> = {}): void {
@@ -188,18 +197,20 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
     changed()
   }
 
-  /** Opens the form for a workflow, or for a new one in `projectId`. */
+  /** Starts the form for a workflow, or for a new one in `projectId`, with what was left in it the last time. */
   function edit(id: string | null, projectId = ''): void {
+    if (state.draft && (state.draft.id ?? null) === id) {
+      commit({ formError: null })
+      return
+    }
     ++opened
     const w = state.list?.find((item) => item.id === id)
     const runnable = (project: string) => (state.projects.some((p) => p.id === project && p.path) ? project : '')
-    commit({
-      mode: 'edit',
-      formError: null,
-      draft: w
-        ? { id: w.id, name: w.name, color: w.color, projectId: w.projectId, steps: [...w.steps], url: w.url ?? '', layout: layoutOf(w), newTab: Boolean(w.newTab) }
-        : { name: '', projectId: runnable(projectId), steps: [''], url: '', layout: 'side-by-side', newTab: false }
-    })
+    const draft: Draft = w
+      ? { id: w.id, name: w.name, color: w.color, projectId: w.projectId, steps: [...w.steps], url: w.url ?? '', layout: layoutOf(w), newTab: Boolean(w.newTab) }
+      : { name: '', projectId: runnable(projectId), steps: [''], url: '', layout: 'side-by-side', newTab: false }
+    untouched = JSON.stringify(draft)
+    commit({ draft, formError: null })
   }
 
   function editDraft(change: Partial<Draft>): void {
@@ -214,15 +225,32 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
     if (!w || (w.color ?? 'gray') === color) {
       return
     }
+    if (state.draft?.id === id) {
+      editDraft({ color })
+    }
     const { name, steps, projectId } = w
     const list = (state.list ?? []).map((item) => (item.id === id ? { ...item, color } : item))
     await saveShown(list, () => orca.plugin.request('workflow.save', { id, name, steps, projectId, color }), `Could not save the colour of ${name}.`)
   }
 
-  /** Closes the form without saving, back to the view it opened from: Edit is in the manage view, New in the list. */
-  function close(): void {
+  function drop(): void {
     ++opened
-    commit({ mode: state.draft?.id ? 'manage' : 'list', draft: null, formError: null })
+    commit({ draft: null, choosingProject: false, formError: null })
+  }
+
+  /** Ends the form and drops what is in it. */
+  function close(): void {
+    formDone()
+    drop()
+  }
+
+  /** Notes that the form left the panel. What was typed waits for the next time, unless it is on its way already. */
+  function hide(): void {
+    if (state.saving) {
+      drop()
+    } else {
+      commit({ draft: JSON.stringify(state.draft) === untouched ? null : state.draft, choosingProject: false, formError: null })
+    }
   }
 
   /** Sends the form and closes it. Answers whether that worked. */
@@ -289,5 +317,5 @@ export function workflowStore({ orca, local, changed, keepProject }: WorkflowDep
     }
   }
 
-  return { state, run, load: reload, start, stop, show, toggleOpen, edit, editDraft, setColor, close, save, remove, move, set: commit }
+  return { state, run, load: reload, start, stop, show, toggleOpen, edit, editDraft, setColor, close, hide, save, remove, move, set: commit }
 }
