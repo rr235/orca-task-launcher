@@ -102,10 +102,9 @@ test('reads GitHub-backed projects from orca project list output', () => {
   assert.deepEqual(parseProjectList(json), [{ id: 'github:acme/web', repo: 'acme/web', name: 'Web' }])
 })
 
-test('plugin.version answers with the manifest version', async () => {
-  const worker = await mountWorker(main, withTemplates())
+test('the plugin version is the manifest version', async () => {
   const manifest = JSON.parse(readFileSync(new globalThis.URL('../orca-plugin.json', import.meta.url), 'utf8')) as { version: string }
-  assert.equal(await worker.request('plugin.version'), manifest.version)
+  assert.equal(await readPluginVersion(() => {}), manifest.version)
 })
 
 test('an unreadable manifest gives no version and logs why', async () => {

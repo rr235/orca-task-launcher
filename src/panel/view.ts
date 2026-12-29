@@ -2,6 +2,8 @@
 // tests read what it draws without a page; main.ts puts it on the page and handles the presses.
 import { agentLabel } from '../issues'
 import type { AgentSession, Issue, ProjectRef, Session } from '../protocol'
+import { FEEDBACK_FORMS, isFeedback, type FeedbackType } from '../feedback-forms'
+import { feedbackView } from './feedback-view'
 import { act, amount, empty, esc, expanded, notice, on, option, plural, pressed, searchBox, textareaText, tip } from './html'
 import { icon, type IconName } from './icons'
 import {
@@ -31,6 +33,7 @@ import { newSessionForm, newSessionList } from './new-session-view'
 import { projectLogo, projectOption } from './project-view'
 import { newButton, sectionView } from './section-view'
 import { agentImage, allAgents, botsSection, favouritesSection, sessionsSection } from './session-view'
+import { starView } from './star'
 import { workflowForm, workflowProjects } from './workflow-form-view'
 import { colorPicker, manageButton, workflowBody } from './workflow-view'
 
@@ -280,10 +283,13 @@ function issuesBody(state: State): string {
     <div class="issues" data-key="issues">${content}</div>`
 }
 
-/** The theme button and the feedback links, under the commands. */
+const feedbackButton = ({ popover }: State, type: FeedbackType, glyph: IconName): string =>
+  `<button class="square" ${act('popover', type)} ${expanded(popover === type)} aria-haspopup="dialog" ${tip(FEEDBACK_FORMS[type].title)}>${icon(glyph, 12)}</button>`
+/** The theme button and the feedback forms, under the commands. */
 const bottomRow = (state: State): string => `<footer class="bottom-row" data-key="bottom-row">${themeButton(state)}
-    <button class="square" ${act('feature')} aria-label="Request a feature" title="Request a feature. Opens an external link to request a feature.">${icon('rocket', 12)}</button>
-    <button class="square" ${act('bug')} aria-label="Report a bug" title="Report a bug. Opens an external link to file a bug.">${icon('bug', 12)}</button>
+    <button class="square" ${act('popover', 'star')} ${expanded(state.popover === 'star')} aria-haspopup="dialog" ${tip('Star on GitHub')}>${icon('star', 13)}</button>
+    ${feedbackButton(state, 'feature', 'rocket')}
+    ${feedbackButton(state, 'bug', 'bug')}
   </footer>`
 
 /** The sections that scroll. */
@@ -410,6 +416,10 @@ export function popoverView(state: State): string {
   } else if (popover === 'view' && input) {
     title = 'View options'
     content = viewSettings(state)
+  } else if (isFeedback(popover)) {
+    ;({ title, content, footer } = feedbackView(state.feedback, popover))
+  } else if (popover === 'star') {
+    ;({ title, content, footer } = starView(state.star))
   } else if (form) {
     ;({ title, content, footer } = form)
   } else if (picker) {
@@ -418,7 +428,7 @@ export function popoverView(state: State): string {
   } else {
     return ''
   }
-  return `<section class="pop ${picker ? 'color' : form ? 'command' : popover}-pop" data-key="${esc(popover!)}" role="dialog" aria-label="${title}">
+  return `<section class="pop ${picker ? 'color' : form ? 'command' : isFeedback(popover) ? `${popover}-form feedback` : popover}-pop" data-key="${esc(popover!)}" role="dialog" aria-label="${title}">
     ${popover === 'project' ? '' : `<header><h3>${title}</h3>${clear}<button class="square" ${act('close')} ${tip(`Close ${title.toLowerCase()}`)}>${icon('close', 17)}</button></header>`}
     <div class="contents">${content}</div>${footer}
   </section>${popover === 'new-session' ? newSessionList(state) : form ? workflowProjects(state) : ''}`

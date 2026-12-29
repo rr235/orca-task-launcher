@@ -25,8 +25,8 @@ import {
 } from './issues'
 import { pictureVersion, readPicture } from './bot-pictures'
 import { run } from './cli'
+import { feedbackAbout, sendFeedback } from './feedback'
 import { focusTerminal, renameSession } from './focus'
-import { readPluginVersion } from './manifest'
 import { readProjectPicture } from './project-icons'
 import { launchSession, loadSessionChoices } from './new-session'
 import { listProjects, projectLooks, storedIcon } from './projects'
@@ -34,6 +34,7 @@ import { TEMPLATES_KEY, type BoardFields, type Issue, type IssueList, type Proje
 import { openTabCounts } from './open-tabs'
 import { applyIssueTemplate, parseIssueLaunch, pickTemplate, readTemplates, renderTemplate } from './rewrite'
 import { installedAgents, readDefaultAgent } from './settings'
+import { addStar, isStarred } from './star'
 import { workflowProjects } from './workflows/commands'
 import { workflowRunner } from './workflows/run'
 
@@ -220,7 +221,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('workflow.save', async (input) => workflows.save(input, await workflowProjects()))
   orca.panels.handle('workflow.delete', ({ id }) => workflows.delete(id))
   orca.panels.handle('workflows.reorder', ({ ids }) => workflows.reorder(ids))
-  orca.panels.handle('plugin.version', () => readPluginVersion(log))
+  orca.panels.handle('feedback.about', () => feedbackAbout(run, log))
+  orca.panels.handle('feedback.send', (input) => sendFeedback(run, log, input))
+  orca.panels.handle('star.given', () => isStarred(run))
+  orca.panels.handle('star.add', () => addStar(run, log))
 
   orca.hooks.on('agent.launch.before', async (event, next) => {
     if (process.platform === 'win32' || !parseIssueLaunch(event.command)) {

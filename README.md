@@ -11,6 +11,7 @@ Your sessions, bots, GitHub issues and saved commands in one panel of Orca's sid
 - **Sessions and Bots:** see every agent session open in Orca, and your Orca bots. Press one to open it, right-click a session to rename it, or press **New** to start one in any project.
 - **Favourites:** star a session or a bot to keep it at the top.
 - **Commands:** save what you often run in a project, and run it with one click.
+- **Feedback:** report a bug or request a feature without leaving Orca, with the rocket and bug buttons at the bottom of the panel.
 - **Themes:** the panel follows your Orca theme, in light or dark.
 
 ## Get started
@@ -54,6 +55,8 @@ Commands are not tested on Linux or Windows yet.
 Task Radar runs code on your machine, so Orca asks you to approve it. It:
 
 - reads issues and board fields with `gh`, signed in as you
+- posts a bug report or feature request to this repository, as your GitHub account, only when you press **Send** or Cmd/Ctrl+Enter in its form. A bug report includes your Task Radar, Orca and system versions
+- checks whether you starred this repository when you open the star popup, and stars it as your GitHub account only when you press **Star on GitHub**
 - creates and opens worktrees, and starts, renames and focuses sessions, through Orca
 - runs your saved commands in Orca terminals, and finds their URLs from the terminal output, `lsof` and `ps`
 - reads your projects, sessions, default agent and bot pictures from Orca

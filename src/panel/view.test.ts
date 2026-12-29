@@ -127,7 +127,7 @@ test('without a list the panel says what is going on, and the feedback links and
   assert.match(words(bodyView(state)), /No GitHub repository/)
   assert.match(bodyView({ ...state, list: null }), /Loading issues/)
   assert.match(bodyView({ ...state, list: null, error: 'Broken.' }), /Broken\.[^]*Try again/)
-  assert.match(footView(state), /Commands[^]*data-action="feature"[^]*data-action="bug"/)
+  assert.match(footView(state), /Commands[^]*data-value="feature"[^]*data-value="bug"/)
   assert.match(words(popoverView({ ...state, popover: 'project' })), /^A API W Web$/)
   // The dropdown is there to pick one, and the prompt waits for a project.
   assert.match(words(bodyView(state)), /Issues Select a project No GitHub repository/)
