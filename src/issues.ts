@@ -9,6 +9,9 @@ type WorktreeRow = {
   branch?: string | null
   linkedIssue?: number | null
   isArchived?: boolean
+  isMainWorktree?: boolean
+  isBare?: boolean
+  hostId?: string
 }
 type AgentRow = {
   paneKey?: string | null
@@ -47,9 +50,9 @@ type PsRow = {
   sortOrder?: number | null
 }
 
-const worktreeRows = (listJson: string): WorktreeRow[] =>
+export const worktreeRows = (listJson: string): WorktreeRow[] =>
   (JSON.parse(listJson) as { result?: { worktrees?: WorktreeRow[] } }).result?.worktrees ?? []
-const psRows = (psJson: string): PsRow[] =>
+export const psRows = (psJson: string): PsRow[] =>
   (JSON.parse(psJson) as { result?: { worktrees?: PsRow[] } }).result?.worktrees ?? []
 
 /** Orca's project id for the worktree selected in the sidebar, or null when none is selected. */

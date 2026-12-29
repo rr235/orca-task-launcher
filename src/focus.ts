@@ -21,12 +21,15 @@ async function terminalOf(worktreeId: string, paneKey: string): Promise<string> 
   return terminalId
 }
 
-/** Renames the session as renaming its tab by hand does. Orca names a terminal session after its tab. */
+/**
+ * Renames the session as renaming its tab by hand does. Orca names a terminal session after its tab. The name is joined to its
+ * flag, as the CLI takes a separate `--text` for another flag.
+ */
 export async function renameSession(worktreeId: string, paneKey: string, name: string): Promise<void> {
   const chat = chatIdOf(paneKey)
   await run('orca', chat
-    ? ['chat', 'rename', '--session', chat, '--name', name, '--json']
-    : ['terminal', 'rename', '--terminal', await terminalOf(worktreeId, paneKey), '--title', name, '--json'])
+    ? ['chat', 'rename', '--session', chat, `--name=${name}`, '--json']
+    : ['terminal', 'rename', '--terminal', await terminalOf(worktreeId, paneKey), `--title=${name}`, '--json'])
 }
 
 /** Shows the terminal that runs the session in `paneKey`, in the worktree `worktreeId`. */

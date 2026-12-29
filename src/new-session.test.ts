@@ -21,15 +21,15 @@ test('a session can start in every workspace on this computer, main checkout fir
   })
 })
 
-test('a blank first message starts the agent without one', () => {
+test('a blank first message starts the agent without one, and any other is one value', () => {
   assert.deepEqual(launchArgs({ target: { workspaceId: 'r1::/web' }, agent: 'claude', surface: 'chat', prompt: ' ' }), ['agent', 'launch', '--worktree', 'id:r1::/web', '--agent', 'claude', '--surface', 'chat', '--focus', '--json'])
-  assert.ok(launchArgs({ target: { workspaceId: 'w' }, agent: 'claude', surface: 'terminal', prompt: ' Fix it ' }).join(' ').includes('--surface terminal --prompt Fix it --focus'))
+  assert.ok(launchArgs({ target: { workspaceId: 'w' }, agent: 'claude', surface: 'terminal', prompt: ' --force is ignored ' }).join(' ').includes('--surface terminal --prompt=--force is ignored --focus'))
 })
 
 test('a new branch gets a workspace of its own, under the name typed', () => {
   assert.deepEqual(launchArgs({ target: { projectId: 'p1', branch: 'feat/dark mode' }, agent: 'claude', surface: 'chat', prompt: 'Go' }), [
-    'worktree', 'create', '--project', 'p1', '--name', 'feat-dark-mode', '--branch', 'feat/dark-mode', '--no-parent', '--agent', 'claude', '--surface', 'chat', '--prompt', 'Go', '--activate', '--json'
+    'worktree', 'create', '--project', 'p1', '--host', 'local', '--name', 'feat-dark-mode', '--branch', 'feat/dark-mode', '--no-parent', '--agent', 'claude', '--surface', 'chat', '--prompt=Go', '--activate', '--json'
   ])
-  assert.deepEqual([' --help ', 'a..b//c?', '~/'].map(branchName), ['help', 'a.b/c', ''])
+  assert.deepEqual([' --help ', 'a..b//c?', 'a@{b/.c.lock.', '~/'].map(branchName), ['help', 'a.b/c', 'a-{b/c', ''])
   assert.throws(() => launchArgs({ target: { projectId: 'p1', branch: ' / ' }, agent: 'claude', surface: 'chat', prompt: '' }), /needs a name/)
 })
