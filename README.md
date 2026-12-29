@@ -1,9 +1,9 @@
-# Task Launcher
+# Task Radar
 
 Turn GitHub issues into active coding sessions, right from Orca’s sidebar. Choose an issue,
 give your agent a prompt, and start working in a dedicated branch and worktree.
 
-![Task Launcher in dark and light themes](assets/cover.png)
+![Task Radar in dark and light themes](assets/cover.png)
 
 ## Features
 
@@ -20,9 +20,9 @@ give your agent a prompt, and start working in a dedicated branch and worktree.
 
 ## Get started
 
-Requires **Orca 1.4.268+** and **GitHub CLI (`gh`)** signed in with access to your repository.
+Requires **Orca 1.4.274+** and **GitHub CLI (`gh`)** signed in with access to your repository.
 
-Install Task Launcher from the Orca community catalog:
+Install Task Radar from the Orca community catalog:
 
 - [Plugin page](https://onorca.dev/plugins/rr235/orca-task-launcher)
 
@@ -32,7 +32,7 @@ press **Install**. Orca keeps it updated.
 Once installed:
 
 1. In Orca’s left sidebar, select a workspace of a project whose repository is on GitHub.
-2. Open **Task Launcher**, the rocket panel in the right sidebar.
+2. Open **Task Radar**, the radar panel in the right sidebar.
 3. Set your template with the pencil icon beside the project in **Issues** and press **Start** (the play button) on an issue.
 
 Your agent receives the prompt and starts in the linked worktree.
@@ -56,7 +56,7 @@ and summarize your changes.
 
 ## GitHub Projects
 
-Task Launcher works without GitHub Projects. If your issues are on a project board, you can show
+Task Radar works without GitHub Projects. If your issues are on a project board, you can show
 its fields on each issue. A Status or Size field also filters and groups the list. This needs the
 `read:project` scope on your `gh` sign-in:
 
@@ -77,12 +77,12 @@ Commands of one project share a tab, split horizontally or vertically, unless yo
 **New tab**. Press a command's icon to change its colour, or the gear in the **Commands** bar to edit,
 reorder and delete commands.
 
-A green dot marks a running command. Finding a server that was started outside Task Launcher needs
+A green dot marks a running command. Finding a server that was started outside Task Radar needs
 `lsof` and `ps`, which macOS includes; Commands are not tested on Linux or Windows yet.
 
 ## What it runs
 
-Task Launcher runs code on your machine, so Orca asks you to approve it. It:
+Task Radar runs code on your machine, so Orca asks you to approve it. It:
 
 - reads issues and board fields with `gh`, signed in as you
 - creates and opens worktrees with the Orca CLI (`orca-ide` on Linux)

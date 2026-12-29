@@ -1,7 +1,7 @@
 {
   "manifestVersion": 2,
   "id": "task-launcher",
-  "name": "Task Launcher",
+  "name": "Task Radar",
   "version": "1.0.0",
   "description": "Run the GitHub issues from your projects using custom prompts. Start any open issue in its own branch and worktree with your default agent, right from a side panel that shows your board fields, filters and running agents.",
   "author": {
@@ -12,10 +12,10 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Task Launcher: the Orca side panel in a dark and a light theme, with favourites, open sessions, saved commands and open GitHub issues"
+    "alt": "Task Radar: the Orca side panel in a dark and a light theme, with favourites, open sessions, saved commands and open GitHub issues"
   },
   "engines": {
-    "orca": ">=1.4.268"
+    "orca": ">=1.4.274"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -40,8 +40,11 @@
     "panels": [
       {
         "id": "issues",
-        "title": "Task Launcher",
-        "icon": "rocket",
+        "title": "Task Radar",
+        "icon": {
+          "path": "M20.91 10.74A9 9 0 1 1 13.26 3.09M12 12l9-9M13.6 12a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0",
+          "mode": "stroke"
+        },
         "entry": "src/panel/index.html"
       }
     ]
