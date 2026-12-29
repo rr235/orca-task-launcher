@@ -432,10 +432,28 @@ test('a new session starts where the person is, keeps its message when it fails,
   assert.equal(await newSession.start(), false)
   assert.equal(state.prompt, 'Fix it')
   assert.match(state.error ?? '', /Check Orca/)
+  assert.equal(panel.store.state.popover, null)
+  assert.equal(panel.store.state.sessionError, state.error, 'the form is closed, so the panel says it')
   panel.answers['session.start'] = () => null
   assert.equal(await newSession.start(), true)
-  assert.deepEqual([state.prompt, state.error], ['', null])
+  assert.deepEqual([state.prompt, state.error, panel.store.state.sessionError], ['', null, null])
   assert.deepEqual(panel.calls.filter(([name]) => name === 'session.start').at(-1)?.[1], { target: { workspaceId: 'w' }, agent: 'claude', surface: 'chat', prompt: 'Fix it' })
+  // What is typed while a start runs is for the next one.
+  newSession.set({ prompt: 'First' })
+  const starting = newSession.start()
+  newSession.set({ prompt: 'Second' })
+  assert.equal(await starting, true)
+  assert.equal(state.prompt, 'Second')
+  // A form closed and opened again takes only the later answer.
+  const slow = held<typeof choices>()
+  const again = newSession.load()
+  panel.answers['session.choices'] = () => slow.promise
+  const latest = newSession.load()
+  await again
+  assert.equal(state.loading, true)
+  slow.resolve(choices)
+  await latest
+  assert.equal(state.loading, false)
   // A new branch needs a name.
   newSession.set({ list: 'workspace' })
   newSession.pick(NEW_BRANCH)
@@ -447,6 +465,11 @@ test('a new session starts where the person is, keeps its message when it fails,
   newSession.set({ list: 'project' })
   newSession.pick('notes')
   assert.equal(state.workspaceId, 'n')
+  // An open list closes with the form.
+  panel.store.set({ popover: 'new-session' })
+  newSession.set({ list: 'agent' })
+  panel.store.set({ popover: null })
+  assert.equal(state.list, null)
   panel.stop()
 })
 
@@ -465,4 +488,11 @@ test('a new session goes to the end of the list, and the others keep their place
   await settle()
   next.stop()
   assert.deepEqual(next.store.state.saved.sessions?.map((s) => s.key), ['a', 'c', 'b', 'aa'])
+  // However many come and go, one that stays open is not forgotten.
+  const passing = Array.from({ length: 300 }, (_, i) => `passing-${i}`)
+  next.answers['project.active'] = answer(['a', 'c', ...passing])
+  await next.store.check()
+  next.answers['project.active'] = answer(['c', 'a', 'last'])
+  await next.store.check()
+  assert.deepEqual(next.store.state.saved.sessions?.map((s) => s.key), ['a', 'c', 'last'])
 })

@@ -99,13 +99,17 @@ test('an unsaved form survives reopening, and one that was closed waits until it
     }, kept)
   }))
 
-test('a form closed with nothing changed, or cancelled, starts afresh', () =>
-  withWorkflows([workflow('a')], async ({ workflows, store, state }) => {
+test('a form closed with nothing changed, or cancelled, starts afresh, after the panel reopened too', () =>
+  withWorkflows([workflow('a')], async ({ workflows, store, state, kept }) => {
     const open = (projectId: string) => {
       store.set({ popover: 'command:' })
       workflows.edit(null, projectId)
     }
     open('web')
+    await withWorkflows([workflow('a')], (again) => {
+      again.store.set({ popover: null })
+      assert.equal(again.state.draft, null)
+    }, new Map(kept))
     store.set({ popover: null })
     open('docs')
     assert.equal(state.draft?.projectId, 'docs')

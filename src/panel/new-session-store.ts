@@ -27,6 +27,8 @@ type Options = Pick<Deps, 'orca' | 'changed'> & {
   /** The project the panel shows, chosen when the focused workspace is in none. */
   shownProject: () => string | undefined
   keepProject: <T>(request: Promise<T>) => Promise<T>
+  /** Says on the panel what went wrong with a start, for when the form is closed; null as a new one begins. */
+  report: (problem: string | null) => void
 }
 
 /** Where the session starts, or null while that is not known, such as for a branch without a name. */
@@ -40,8 +42,11 @@ function targetOf({ projectId, workspaceId, branch }: NewSessionState): SessionT
 /** Whether Create has what it needs. */
 export const canStart = (state: NewSessionState): boolean => Boolean(state.choices && state.agent && targetOf(state)) && !state.loading && !state.starting
 
-export function newSessionStore({ orca, changed, shownProject, keepProject }: Options) {
+export function newSessionStore({ orca, changed, shownProject, keepProject, report }: Options) {
   const state: NewSessionState = { choices: null, projectId: '', workspaceId: '', branch: '', agent: '', surface: 'chat', prompt: '', list: null, loading: false, starting: false, error: null }
+
+  // Which load is the latest: an older answer would put the defaults back over what was picked since.
+  let loads = 0
 
   function set(change: Partial<NewSessionState>): void {
     Object.assign(state, change)
@@ -53,15 +58,21 @@ export function newSessionStore({ orca, changed, shownProject, keepProject }: Op
     if (state.starting) {
       return
     }
+    const latest = ++loads
     set({ loading: true, list: null, surface: 'chat', error: null })
     try {
       const choices = await orca.plugin.request('session.choices', undefined, { timeoutMs: 20000 })
+      if (latest !== loads) {
+        return
+      }
       const { projects, workspaceId, agent } = choices
       const project = projects.find((p) => p.workspaces.some((w) => w.id === workspaceId)) ?? projects.find((p) => p.id === shownProject()) ?? projects[0]
       const workspace = project?.workspaces.find((w) => w.id === workspaceId) ?? project?.workspaces[0]
       set({ choices, loading: false, projectId: project?.id ?? '', workspaceId: workspace?.id ?? '', agent: agent ?? '' })
     } catch {
-      set({ loading: false, error: 'Could not load your projects and agents.' })
+      if (latest === loads) {
+        set({ loading: false, error: 'Could not load your projects and agents.' })
+      }
     }
   }
 
@@ -84,13 +95,17 @@ export function newSessionStore({ orca, changed, shownProject, keepProject }: Op
       return false
     }
     set({ starting: true, list: null, error: null })
+    report(null)
     try {
       await keepProject(orca.plugin.request('session.start', { target, agent, surface, prompt }, { timeoutMs: 120000 }))
-      set({ starting: false, prompt: '', branch: '' })
+      // What was typed since is for the next session.
+      set({ starting: false, branch: '', ...(state.prompt === prompt ? { prompt: '' } : {}) })
       return true
     } catch {
       // A start that timed out may still finish, and a second press would start another.
-      set({ starting: false, error: `Could not confirm the new session. Check Orca before trying again.${surface === 'chat' ? ' An agent that cannot open as a chat needs Terminal.' : ''}` })
+      const error = `Could not confirm the new session. Check Orca before trying again.${surface === 'chat' ? ' An agent that cannot open as a chat needs Terminal.' : ''}`
+      set({ starting: false, error })
+      report(error)
       return false
     }
   }

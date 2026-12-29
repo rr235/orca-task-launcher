@@ -181,7 +181,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   const cache = (local.get(CACHE_KEY) ?? {}) as Record<string, CachedList>
   const persist = () => local.set(SAVED_KEY, saved)
   const workflows = workflowStore({ orca, local, keepProject, changed, formDone })
-  const newSession = newSessionStore({ orca, changed, keepProject, shownProject: () => state.project?.id })
+  const newSession = newSessionStore({ orca, changed, keepProject, shownProject: () => state.project?.id, report: (problem) => set({ sessionError: state.popover === 'new-session' ? null : problem }) })
   const saveFailed = (): void => {
     state.error = 'Could not save the prompt template.'
     changed()
@@ -309,7 +309,11 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
   function showSessions({ open: found, bots }: { open: OpenSession[]; bots: Bot[] }): void {
     const added = found.map((s) => s.key).filter((key) => !saved.sessionOrder.includes(key))
     if (added.length) {
-      saved.sessionOrder = [...saved.sessionOrder, ...added].slice(-SESSIONS_REMEMBERED)
+      const order = [...saved.sessionOrder, ...added]
+      const stillOpen = new Set(found.map((s) => s.key))
+      let extra = order.length - SESSIONS_REMEMBERED
+      // Only closed ones are forgotten, the oldest first.
+      saved.sessionOrder = order.filter((key) => stillOpen.has(key) || extra-- <= 0)
     }
     const places = new Map(saved.sessionOrder.map((key, i) => [key, i]))
     const sorted = [...found].sort((a, b) => (places.get(a.key) ?? 0) - (places.get(b.key) ?? 0))
@@ -650,6 +654,7 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     const left = editingCommand(state.popover) !== null && change.popover !== undefined && change.popover !== state.popover
     Object.assign(state, change)
     if (change.popover !== undefined) {
+      newSession.state.list = null
       keepForm()
     }
     if (left) {

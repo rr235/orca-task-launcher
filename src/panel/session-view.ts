@@ -1,5 +1,5 @@
 // The Favourites, Bots and Sessions sections as HTML. Sessions lists every agent session open
-// in Orca, by project, whether an issue started it or not; Bots lists Orca's bots with theirs.
+// in Orca, new ones last, whether an issue started it or not; Bots lists Orca's bots with theirs.
 import { agentIcon, agentLabel, stateOf } from '../issues'
 import type { AgentSession, Bot, OpenSession } from '../protocol'
 import { act, empty, esc, expanded, on, pressed, tip } from './html'

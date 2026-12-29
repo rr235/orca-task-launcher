@@ -286,7 +286,7 @@ const bottomRow = (state: State): string => `<footer class="bottom-row" data-key
     <button class="square" ${act('bug')} aria-label="Report a bug" title="Report a bug. Opens an external link to file a bug.">${icon('bug', 12)}</button>
   </footer>`
 
-/** The sections that scroll, or the open form of a command. */
+/** The sections that scroll. */
 export function bodyView(state: State): string {
   return `<div class="sections" data-key="sections">${favouritesSection(state)}
     ${botsSection(state)}

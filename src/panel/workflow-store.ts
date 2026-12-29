@@ -33,7 +33,7 @@ export type WorkflowState = {
 
 const LOAD_FAILED = 'Could not load the commands.'
 const SAVED_KEY = 'workflows'
-type Saved = Pick<WorkflowState, 'list' | 'projects' | 'mode' | 'draft'>
+type Saved = Pick<WorkflowState, 'list' | 'projects' | 'mode' | 'draft'> & { /** The draft as its form opened, as JSON, to tell whether anything was changed. */ untouched?: string }
 
 /** What is missing before the form can be saved, or null. */
 export function draftProblem(draft: Draft): string | null {
@@ -89,14 +89,13 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
   let unsaved = 0
   // Which opening of the form shows, so a save that ends late leaves a newer one alone.
   let opened = 0
-  // The draft as the form opened, to tell whether anything was changed.
-  let untouched = ''
+  let untouched = saved?.untouched ?? ''
 
   // An unsaved form is kept too: Orca closes the page whenever another sidebar tab shows.
   function commit(change: Partial<WorkflowState> = {}): void {
     Object.assign(state, change)
     const { list, projects, mode, draft } = state
-    local.set(SAVED_KEY, { list, projects, mode, draft } satisfies Saved)
+    local.set(SAVED_KEY, { list, projects, mode, draft, untouched } satisfies Saved)
     changed()
   }
 
