@@ -100,7 +100,7 @@ function tool(state: State, key: NonNullable<State['popover']>, name: IconName, 
 /** Its icon is the theme that shows; a press switches to the other. */
 function themeButton(state: State): string {
   const dark = themeOf(state) === 'dark'
-  return `<button class="square" ${act('theme')} ${tip(dark ? 'Switch to light theme' : 'Switch to dark theme')}>${icon(dark ? 'moon' : 'sun', 12)}</button>`
+  return `<button class="square" ${act('theme')} ${tip(dark ? 'Switch to light theme' : 'Switch to dark theme')}>${icon(dark ? 'moon' : 'sun', 13)}</button>`
 }
 
 /** Only what went wrong with opening a session; the sections start at the top. */
@@ -284,7 +284,7 @@ function issuesBody(state: State): string {
 }
 
 const feedbackButton = ({ popover }: State, type: FeedbackType, glyph: IconName): string =>
-  `<button class="square" ${act('popover', type)} ${expanded(popover === type)} aria-haspopup="dialog" ${tip(FEEDBACK_FORMS[type].title)}>${icon(glyph, 12)}</button>`
+  `<button class="square" ${act('popover', type)} ${expanded(popover === type)} aria-haspopup="dialog" ${tip(FEEDBACK_FORMS[type].title)}>${icon(glyph, 13)}</button>`
 /** The theme button and the feedback forms, under the commands. */
 const bottomRow = (state: State): string => `<footer class="bottom-row" data-key="bottom-row">${themeButton(state)}
     <button class="square" ${act('popover', 'star')} ${expanded(state.popover === 'star')} aria-haspopup="dialog" ${tip('Star on GitHub')}>${icon('star', 13)}</button>
