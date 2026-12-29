@@ -1,7 +1,9 @@
 // Puts the panel on the page: draws the state, and turns presses, typing, keys and drags into store calls.
 import { noFilters, type FilterKey, type GroupKey, type SortKey } from './list'
 import { morph } from './morph'
-import { bugReportUrl, createStore, FEATURE_FORM, ISSUES_PER_PAGE, formShown, pickingColor, type FieldTone, type LocalStore, type Popover, type Section, type SessionsTab } from './store'
+import { NEW_BRANCH, type NewSessionKey } from './new-session-store'
+import { bugReportUrl, createStore, editingCommand, FEATURE_FORM, ISSUES_PER_PAGE, menuRow, pickingColor, type FieldTone, type LocalStore, type Popover, type Section } from './store'
+import type { Surface } from '../protocol'
 import type { Tone } from '../tones'
 import { bodyView, footView, headView, popoverView } from './view'
 
@@ -56,7 +58,7 @@ async function thumbnail(url: string): Promise<string> {
 }
 
 const store = createStore({ orca, local, changed: draw, thumbnail })
-const { state, workflows } = store
+const { state, workflows, newSession } = store
 
 // ---- drawing ----
 
@@ -67,11 +69,6 @@ function show(element: HTMLElement, html: string): void {
     morph(element, html)
   }
 }
-
-/** The sections and the form each keep their own scroll position; a form always opens at its top. */
-const scrolls = new Map<string, number>()
-const viewKey = (): string => (formShown(state) ? 'form' : 'sections')
-let shownView = ''
 
 const attributeQuery = (element: Element, names: string[]): string => names.map((name) => (element.hasAttribute(name) ? `[${name}="${CSS.escape(element.getAttribute(name) as string)}"]` : '')).join('')
 
@@ -102,10 +99,6 @@ function showTheme(): void {
 
 function draw(): void {
   showTheme()
-  const view = viewKey()
-  if (view !== shownView) {
-    scrolls.set(shownView, body.scrollTop)
-  }
   const before = document.activeElement
   const row = before?.closest('.issue, .wf-item')?.getAttribute('data-key') ?? null
   show(head, headView(state))
@@ -113,10 +106,6 @@ function draw(): void {
   show(foot, footView(state))
   show(pop, popoverView(state))
   place()
-  if (view !== shownView) {
-    shownView = view
-    body.scrollTop = view === 'form' ? 0 : (scrolls.get(view) ?? 0)
-  }
   placeScrollbar()
   if (before && before !== document.body && !before.isConnected) {
     refocus(before, row)
@@ -135,8 +124,46 @@ function placeScrollbar(): void {
   }
 }
 
-/** Hangs the popover under the control that opened it, inside the panel. */
+/** Hangs the list of a choice in a form under its button, or above it where there is more room. */
+function placeList(): void {
+  const list = pop.querySelector<HTMLElement>('.list-pop')
+  const button = find('.new-choice[aria-expanded="true"]')?.getBoundingClientRect()
+  if (list && button) {
+    list.style.maxHeight = ''
+    list.style.minWidth = `${Math.max(180, button.width)}px`
+    const [above, below] = [button.top - 5 - 10, innerHeight - 10 - (button.bottom + 5)]
+    const up = list.offsetHeight > below && above > below
+    const height = Math.min(list.offsetHeight, up ? above : below)
+    list.style.maxHeight = `${height}px`
+    list.style.top = `${up ? button.top - 5 - height : button.bottom + 5}px`
+    list.style.left = `${Math.max(11, Math.min(button.left, innerWidth - 11 - list.offsetWidth))}px`
+  }
+}
+
+const listOpen = (): boolean => newSession.state.list !== null || state.workflows.choosingProject
+function hideList(): void {
+  newSession.set({ list: null })
+  workflows.set({ choosingProject: false })
+}
+/** Closes the open list of a form, with focus back on its button. */
+function closeList(change?: () => void): void {
+  const value = find('.new-choice[aria-expanded="true"]')?.dataset.value
+  change?.()
+  hideList()
+  focus(find(`.new-choice[data-value="${value}"]`))
+}
+const focusList = (): void => focus(pop.querySelector<HTMLElement>('.list-pop [aria-pressed="true"]') ?? pop.querySelector<HTMLElement>('.list-pop button'))
+
+/** Where the pointer opened the menu of a session. */
+let menuAt = { x: 0, y: 0 }
+/** Hangs the popover under the control that opened it, inside the panel, or a menu at the pointer. */
 function place(): void {
+  const menu = pop.querySelector<HTMLElement>('.session-pop')
+  if (menu) {
+    menu.style.left = `${Math.max(8, Math.min(menuAt.x, innerWidth - menu.offsetWidth - 8))}px`
+    menu.style.top = `${Math.max(8, Math.min(menuAt.y, innerHeight - menu.offsetHeight - 8))}px`
+    return
+  }
   const popover = pop.querySelector<HTMLElement>('.pop')
   const anchor = find('[data-action="popover"][aria-expanded="true"]')
   if (popover && anchor) {
@@ -144,13 +171,16 @@ function place(): void {
     const button = anchor.getBoundingClientRect()
     popover.style.maxHeight = ''
     const [above, below] = [button.top - 7 - least, innerHeight - 10 - (button.bottom + 7)]
+    // Rounded up: a fraction of a pixel short, it would show a scrollbar.
+    const height = Math.ceil(popover.getBoundingClientRect().height)
     // Above its button only when it does not fit below and has more room there.
-    const up = popover.offsetHeight > below && above > below
+    const up = height > below && above > below
     const lowest = innerHeight - 265
-    const top = Math.max(least, Math.min(up ? button.top - 7 - popover.offsetHeight : button.bottom + 7, lowest))
+    const top = Math.max(least, Math.min(up ? button.top - 7 - height : button.bottom + 7, lowest))
     popover.style.top = `${top}px`
     popover.style.maxHeight = `${(up && top < lowest ? button.top - 7 : innerHeight - 10) - top}px`
   }
+  placeList()
 }
 
 /** The open section's title stays over the top of the list. */
@@ -200,21 +230,55 @@ function follow(selector: string): void {
 const issueOf = (value: string) => (state.list?.kind === 'ready' ? state.list.issues.find((i) => i.number === Number(value)) : undefined)
 const openUrl = (url: string): void => void orca.shell?.openExternal(url).catch(() => announce('Could not open the link.'))
 
+/** The part of a session's row that opens it. */
+const rowOf = (row: string): HTMLElement | null => find(`[data-menu="${CSS.escape(row)}"] > :is(.favourite-main, .open-main)`)
+
+/** Ends the renaming; `refocus` puts focus back on the row, unless the person has gone elsewhere. */
+function endRename(save: boolean, refocus = true): void {
+  const { renaming } = state
+  if (save) {
+    void store.saveRename()
+  } else {
+    store.set({ renaming: null })
+  }
+  if (renaming && refocus) {
+    focus(rowOf(renaming.row))
+  }
+}
+
 function closePopover(refocusTrigger = true): void {
   const { popover } = state
   if (popover) {
     store.set({ popover: null, toneOf: null })
     if (refocusTrigger) {
-      focus(find(`[data-action="popover"][data-value="${CSS.escape(popover)}"]`))
+      const row = menuRow(popover)
+      focus(row === null ? find(`[data-action="popover"][data-value="${CSS.escape(popover)}"]`) : rowOf(row))
     }
   }
 }
 
 function openPopover(name: Exclude<Popover, null>): void {
   store.set({ popover: name, toneOf: null })
-  const text = pop.querySelector('textarea')
-  focus(text ?? pop.querySelector<HTMLElement>('.wf-palette [tabindex="0"], .pick-project[aria-pressed="true"]') ?? pop.querySelector('button'))
+  if (name === 'new-session') {
+    void newSession.load()
+  }
+  const command = editingCommand(name)
+  if (command !== null) {
+    workflows.edit(command || null, state.project?.id)
+  }
+  const text = name === 'prompt' ? pop.querySelector('textarea') : pop.querySelector<HTMLInputElement>('.wf-name-field')
+  focus(text ?? pop.querySelector<HTMLElement>('.color-pop [tabindex="0"], .pick-project[aria-pressed="true"]') ?? pop.querySelector('button'))
   text?.setSelectionRange(text.value.length, text.value.length)
+}
+
+async function startSession(): Promise<void> {
+  if (await newSession.start()) {
+    if (state.popover === 'new-session') {
+      closePopover()
+    }
+    announce('Session started.')
+    void store.check()
+  }
 }
 
 function toggleDetails(number: number): void {
@@ -257,31 +321,30 @@ function stepWorkflow(id: string, by: -1 | 1): void {
   focus(find(`.wf-handle[data-value="${CSS.escape(id)}"]`))
 }
 
-/** Slides in the form, or the list on the way back, and puts focus where typing goes on. */
-function changeMode(change: () => void, focusOn: string): void {
-  change()
+/** Slides in the manage view, or the list on the way back. */
+function toggleManage(): void {
+  const manage = state.workflows.mode !== 'manage'
+  workflows.set({ mode: manage ? 'manage' : 'list' })
   if (animates()) {
-    const from = state.workflows.mode === 'edit' ? 8 : -8
-    find('.workflows')?.animate([{ opacity: 0.55, transform: `translateX(${from}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.16,1,.3,1)' })
+    find('.workflows')?.animate([{ opacity: 0.55, transform: `translateX(${manage ? 8 : -8}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.16,1,.3,1)' })
   }
-  const target = find(focusOn)
-  focus(target)
-  target?.scrollIntoView({ block: 'nearest' })
+  focus(find('[data-action="wf-manage"]'))
 }
 
 /** The button the open form was opened with. */
-const formOpener = (): string => {
-  const id = state.workflows.draft?.id
-  return id ? `[data-action="wf-edit"][data-value="${CSS.escape(id)}"]` : '[data-action="wf-add"]'
-}
-const leaveForm = (): void => changeMode(workflows.close, formOpener())
+const formOpener = (): string => `[data-action="popover"][data-value="${CSS.escape(state.popover ?? '')}"]`
 
 async function saveWorkflows(request: () => Promise<boolean>, done: string): Promise<void> {
   const opener = formOpener()
-  if (await request()) {
+  const saved = await request()
+  if (saved) {
     announce(done)
     // A deleted command's row is gone.
     focusIfLost(find(opener) ?? find('[data-action="wf-manage"]'))
+  }
+  // The section shows the new command, or what went wrong after the form was closed.
+  if (editingCommand(state.popover) === null && !state.saved.openSections.includes('workflows')) {
+    toggleSection('workflows')
   }
 }
 
@@ -297,14 +360,12 @@ function eraseSearch(): void {
 /** Goes to the search of the issues, and opens their section for it. */
 function goToSearch(): void {
   closePopover(false)
-  if (!formShown(state)) {
-    if (!state.saved.openSections.includes('all')) {
-      toggleSection('all')
-    }
-    const field = searchField()
-    field?.focus()
-    field?.select()
+  if (!state.saved.openSections.includes('all')) {
+    toggleSection('all')
   }
+  const field = searchField()
+  field?.focus()
+  field?.select()
 }
 
 type Sliding<Key extends string> = {
@@ -388,12 +449,6 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
   close: () => closePopover(),
   theme: () => store.toggleTheme(),
   section: (v) => toggleSection(v as Section),
-  tab: (v) => {
-    store.update({ sessionsTab: v as SessionsTab })
-    if (!state.saved.openSections.includes('sessions')) {
-      toggleSection('sessions')
-    }
-  },
   project: (v) => {
     store.pickProject(v)
     focus(find('[data-action="popover"][data-value="project"]'))
@@ -453,6 +508,33 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     // Its row in the favourites is gone once it is removed there.
     focusIfLost(find('[data-key="section-favourites"] .star') ?? find('[data-key="section-favourites"] .section-title'))
   },
+  'start-session': () => void startSession(),
+  'new-list': (v) => {
+    if (newSession.state.list === v) {
+      closeList()
+    } else {
+      newSession.set({ list: v as NewSessionKey })
+      focusList()
+    }
+  },
+  // Unlike closing, which keeps what was typed for the next time.
+  'new-cancel': () => {
+    newSession.set({ prompt: '', branch: '' })
+    closePopover()
+  },
+  'new-surface': (v) => newSession.set({ surface: v as Surface }),
+  'new-pick': (v) => {
+    closeList(() => newSession.pick(v))
+    if (v === NEW_BRANCH) {
+      focus(pop.querySelector<HTMLElement>('.new-branch'))
+    }
+  },
+  rename: (v) => {
+    store.startRename(v)
+    const field = find('[data-input="rename"]') as HTMLInputElement | null
+    focus(field)
+    field?.select()
+  },
   'open-url': openUrl,
   feature: () => openUrl(FEATURE_FORM),
   bug: () => openUrl(bugReportUrl(state.version)),
@@ -468,10 +550,21 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     workflows.set({ error: null })
     void workflows.load()
   },
-  'wf-manage': () => changeMode(() => workflows.set({ mode: state.workflows.mode === 'manage' ? 'list' : 'manage' }), '[data-action="wf-manage"]'),
-  'wf-add': () => changeMode(() => workflows.edit(null, state.project?.id), '[data-field="name"]'),
-  'wf-edit': (v) => changeMode(() => workflows.edit(v), '[data-field="name"]'),
-  'wf-cancel': leaveForm,
+  'wf-manage': toggleManage,
+  'wf-projects': () => {
+    if (state.workflows.choosingProject) {
+      closeList()
+    } else {
+      workflows.set({ choosingProject: true })
+      focusList()
+    }
+  },
+  'wf-project': (v) => closeList(() => workflows.editDraft({ projectId: v })),
+  'wf-cancel': () => {
+    const opener = formOpener()
+    workflows.close()
+    focus(find(opener))
+  },
   'wf-save': () => void saveWorkflows(workflows.save, 'Saved.'),
   'wf-delete': () => void saveWorkflows(workflows.remove, 'Command deleted.'),
   'wf-color': (v) => workflows.editDraft({ color: v as Tone }),
@@ -492,12 +585,38 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     workflows.editDraft({ steps })
     focus(find(`[data-step="${Math.min(Number(v), steps.length - 1)}"]`))
   },
-  'wf-layout': (v) => workflows.editDraft({ layout: v === 'stacked' ? 'stacked' : 'side-by-side' })
+  'wf-layout': (v) => workflows.editDraft(v === 'new-tab' ? { newTab: true } : { newTab: false, layout: v === 'stacked' ? 'stacked' : 'side-by-side' })
 }
 
 document.addEventListener('pointerdown', (event) => {
   if (state.popover && !(event.target as Element).closest('.pop, [data-action="popover"]')) {
     closePopover(false)
+  } else if (listOpen() && !(event.target as Element).closest('.list-pop, .new-choice')) {
+    hideList()
+  }
+})
+
+document.addEventListener('contextmenu', (event) => {
+  const target = event.target as Element
+  const row = target.closest<HTMLElement>('[data-menu]')
+  // A field keeps its own menu, with copy and paste.
+  if (!row || target.matches('input')) {
+    return
+  }
+  event.preventDefault()
+  menuAt = { x: event.clientX, y: event.clientY }
+  openPopover(`session:${row.dataset.menu}`)
+})
+
+// Leaving the field saves the name, but not leaving Orca for another app, which keeps the field focused.
+document.addEventListener('focusout', ({ target }) => {
+  const { renaming } = state
+  if (renaming && (target as Element).matches('[data-input="rename"]')) {
+    setTimeout(() => {
+      if (state.renaming === renaming && document.activeElement !== target) {
+        endRename(true, false)
+      }
+    })
   }
 })
 
@@ -525,18 +644,25 @@ document.addEventListener('input', (event) => {
     case 'search':
       store.set({ search: value })
       break
+    case 'rename':
+      if (state.renaming) {
+        store.set({ renaming: { ...state.renaming, name: value } })
+      }
+      break
+    case 'new-branch':
+      newSession.set({ branch: value })
+      break
+    case 'new-prompt':
+      newSession.set({ prompt: value })
+      break
     case 'prompt':
       store.editTemplate(value)
       break
     case 'steps':
       workflows.editDraft({ steps: (state.workflows.draft?.steps ?? []).map((step, i) => (i === Number(field.dataset.step) ? value : step)) })
       break
-    case 'newTab':
-      workflows.editDraft({ newTab: (field as HTMLInputElement).checked })
-      break
     case 'name':
     case 'url':
-    case 'projectId':
       workflows.editDraft({ [field.dataset.field as string]: value })
   }
 })
@@ -561,12 +687,16 @@ function moveTo(key: string, from: number, count: number, columns: number): numb
 /** What Escape closes, the innermost first; false when there is nothing to close. */
 function escape(target: Element): boolean {
   const typing = target.matches('input, textarea, select')
+  if (listOpen()) {
+    closeList()
+    return true
+  }
   if (state.popover) {
     closePopover()
     return true
   }
-  if (formShown(state)) {
-    leaveForm()
+  if (state.renaming) {
+    endRename(false)
     return true
   }
   if (typing) {
@@ -577,7 +707,7 @@ function escape(target: Element): boolean {
     return searching
   }
   if (state.workflows.mode === 'manage' && state.saved.openSections.includes('workflows')) {
-    actions['wf-manage']!('', body)
+    toggleManage()
     return true
   }
   // The focused row, else the last open one in view.
@@ -597,8 +727,18 @@ document.addEventListener('keydown', (event) => {
   if (event.isComposing) {
     return
   }
+  if (key === 'Enter' && target.matches('[data-input="rename"]')) {
+    event.preventDefault()
+    endRename(true)
+    return
+  }
+  if (key === 'Enter' && (event.metaKey || event.ctrlKey || target.matches('.new-branch')) && target.closest('.new-session-pop')) {
+    event.preventDefault()
+    void startSession()
+    return
+  }
   const inForm = Boolean(target.closest('.wf-editor'))
-  if (key === 'Enter' && inForm && (event.metaKey || event.ctrlKey || target.matches('input:not([type=checkbox])'))) {
+  if (key === 'Enter' && inForm && (event.metaKey || event.ctrlKey || target.matches('input'))) {
     event.preventDefault()
     actions['wf-save']!('', target)
     return
@@ -616,13 +756,16 @@ document.addEventListener('keydown', (event) => {
       return
     }
   }
-  if (target.matches('.tab') && /^(ArrowLeft|ArrowRight|Home|End)$/.test(key)) {
+  const list = target.closest('.list-pop')
+  if (list && /^(ArrowUp|ArrowDown|Home|End)$/.test(key)) {
     event.preventDefault()
-    const tabs = [...document.querySelectorAll<HTMLElement>('.tab')]
-    const tab = tabs[moveTo(key, tabs.indexOf(target), tabs.length, 1) ?? 0]
-    tab?.click()
-    focus(tab)
-  } else if (target.matches('.wf-handle') && (key === 'ArrowUp' || key === 'ArrowDown')) {
+    const buttons = [...list.querySelectorAll<HTMLElement>('button')]
+    const next = buttons[moveTo(key, buttons.indexOf(target), buttons.length, 1) ?? 0]
+    focus(next)
+    next?.scrollIntoView({ block: 'nearest' })
+    return
+  }
+  if (target.matches('.wf-handle') && (key === 'ArrowUp' || key === 'ArrowDown')) {
     event.preventDefault()
     stepWorkflow(target.dataset.value ?? '', key === 'ArrowUp' ? -1 : 1)
   } else if (key === 'Escape') {
@@ -633,7 +776,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault()
     goToSearch()
   } else if (key === 'Tab' && target.closest('.pop')) {
-    const controls = [...pop.querySelectorAll<HTMLElement>('button:not(:disabled, [tabindex="-1"]), textarea, select')]
+    const controls = [...pop.querySelectorAll<HTMLElement>('button:not(:disabled, [tabindex="-1"]), input, textarea, select')]
     const [edge, other] = event.shiftKey ? [controls[0], controls.at(-1)] : [controls.at(-1), controls[0]]
     // The colours are one stop, whichever of them the arrow keys reached.
     if (target === edge || (!event.shiftKey && target.closest('.wf-palette')?.contains(edge ?? null))) {

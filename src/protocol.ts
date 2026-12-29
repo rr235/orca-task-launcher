@@ -6,6 +6,8 @@ import type { Tone } from './tones'
 export type ProjectIcon = { type: 'symbol'; name: string } | { type: 'emoji'; emoji: string } | { type: 'letters'; text: string } | { type: 'picture'; version: string }
 /** An Orca project backed by a GitHub repo: `id` is Orca's project id, `repo` is `owner/name`. */
 export type ProjectRef = { id: string; repo: string; name: string; /** The project's colour in Orca, as `#rrggbb`. */ color?: string; icon?: ProjectIcon }
+/** How Orca shows a project, on GitHub or not. */
+export type ProjectLook = Pick<ProjectRef, 'id' | 'color' | 'icon'>
 /** A stored per-project template; matched by `repo`, so renaming the project in Orca keeps it. */
 export type ProjectTemplate = { repo: string; name: string; template: string }
 export type Templates = { default: string; projects: ProjectTemplate[] }
@@ -75,12 +77,26 @@ export type OpenSession = {
   branch: string | null
   /** The project's name, or that of the workspace's group, for a folder outside any project. */
   project: string
+  /** That project's icon in Orca. Missing for a folder outside any project, and in older caches. */
+  projectLook?: ProjectLook
   /** The GitHub issue its worktree is linked to. */
   issue: number | null
   /** Whether it runs in the workspace of one of Orca's bots. */
   bot: boolean
   /** Whether opening it can land on another tab: a chat Orca cannot focus, in a workspace with more tabs open. */
   otherTabs: boolean
+}
+
+/** How a session opens in Orca. */
+export type Surface = 'chat' | 'terminal'
+/** Where a new session starts: an open workspace, or a new branch of the project in a workspace of its own. */
+export type SessionTarget = { workspaceId: string } | { projectId: string; branch: string }
+/** What a new session can start in and with; `workspaceId` is the workspace in front in Orca, `agent` its default agent. */
+export type SessionChoices = {
+  projects: (ProjectLook & { name: string; /** A folder without Git, so without branches. */ folder?: true; workspaces: { id: string; name: string }[] })[]
+  agents: { id: string; name: string }[]
+  workspaceId: string | null
+  agent: string | null
 }
 
 /** One of Orca's bots, by its own workspace. */
@@ -142,7 +158,7 @@ export type WorkflowInput = { id?: string; name: string; steps: string[]; projec
 /** A workflow as the panel lists it: whether it runs (`up`), and the open terminal it is watched in. */
 export type WorkflowStatus = Omit<Workflow, 'path' | 'urlTyped'> & { up: boolean; terminal: string | null }
 /** An Orca project, on GitHub or not, and its main checkout, which a workflow runs in; null when there is none here. */
-export type WorkflowProject = { id: string; name: string; path: string | null }
+export type WorkflowProject = { id: string; name: string; path: string | null } & Omit<ProjectLook, 'id'>
 export type WorkflowList = { workflows: WorkflowStatus[]; projects: WorkflowProject[] }
 
 declare module 'orca' {
@@ -165,6 +181,11 @@ declare module 'orca' {
     'issue.start': { input: { projectId: string; repo: string; issue: Issue }; output: null }
     /** Shows the worktree, then brings the session's tab to the front where Orca allows it. */
     'session.focus': { input: { worktreeId: string; key: string }; output: null }
+    'session.choices': { output: SessionChoices }
+    /** Starts an agent there, on `prompt` unless it is blank, and brings it to the front. Rejects for an agent that cannot open as a chat. */
+    'session.start': { input: { target: SessionTarget; agent: string; surface: Surface; prompt: string }; output: null }
+    /** Gives the session a name of the person's in Orca, which its tab and sidebar show too. */
+    'session.rename': { input: { worktreeId: string; key: string; name: string }; output: null }
     /** The bot's picture as a data URL, or null without one. */
     'bot.picture': { input: { worktreeId: string }; output: string | null }
     /** The workflows with their run states, and the projects one can run in. */

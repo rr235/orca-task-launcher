@@ -25,12 +25,14 @@ import {
   type GroupKey,
   type ListInput
 } from './list'
-import { filtersOf, formShown, issueProjects, LABELS_FIELD, AGENT_FIELD, pickingColor, startKey, templateOf, themeOf, type FieldTone, type State } from './store'
+import { editingCommand, filtersOf, issueProjects, LABELS_FIELD, AGENT_FIELD, menuRow, pickingColor, startKey, templateOf, themeOf, type FieldTone, type State } from './store'
 import { TONES, type Tone } from '../tones'
+import { newSessionForm, newSessionList } from './new-session-view'
 import { projectLogo, projectOption } from './project-view'
-import { sectionView } from './section-view'
-import { agentImage, allAgents, favouritesSection, sessionsSection } from './session-view'
-import { colorPicker, workflowBody } from './workflow-view'
+import { newButton, sectionView } from './section-view'
+import { agentImage, allAgents, botsSection, favouritesSection, sessionsSection } from './session-view'
+import { workflowForm, workflowProjects } from './workflow-form-view'
+import { colorPicker, manageButton, workflowBody } from './workflow-view'
 
 // A filter's values drawn before "Show all": a repo can have hundreds of labels.
 const OPTIONS_SHOWN = 40
@@ -284,23 +286,21 @@ const bottomRow = (state: State): string => `<footer class="bottom-row" data-key
     <button class="square" ${act('bug')} aria-label="Report a bug" title="Report a bug. Opens an external link to file a bug.">${icon('bug', 12)}</button>
   </footer>`
 
-/** The sections that scroll, or the open form of a command. */
+/** The sections that scroll. */
 export function bodyView(state: State): string {
-  if (formShown(state)) {
-    return workflowBody(state.workflows)
-  }
   return `<div class="sections" data-key="sections">${favouritesSection(state)}
+    ${botsSection(state)}
     ${sessionsSection(state)}
     ${sectionView(state, 'all', 'Issues', () => issuesBody(state))}</div>`
 }
 
-/** The commands, the theme button and the feedback links, pinned under the sections; not while a command's form is open. */
+/** The commands, the theme button and the feedback links, pinned under the sections. */
 export function footView(state: State): string {
   const { workflows } = state
-  const running = workflows.list?.some((w) => w.up)
-  return formShown(state)
-    ? ''
-    : sectionView(state, 'workflows', 'Commands', () => workflowBody(workflows, pickingColor(state.popover)), running ? '<span class="open-state working" title="A command is running"><span class="signal"></span><span class="sr">Running</span></span>' : '') + bottomRow(state)
+  const running = workflows.list?.some((w) => w.up) ? '<span class="open-state working" title="A command is running"><span class="signal"></span><span class="sr">Running</span></span>' : ''
+  const editing = editingCommand(state.popover)
+  const tools = (state.saved.openSections.includes('workflows') ? manageButton(workflows) : '') + newButton('command:', editing === '', 'New command')
+  return sectionView(state, 'workflows', 'Commands', () => workflowBody(workflows, pickingColor(state.popover), editing), running, tools) + bottomRow(state)
 }
 
 // ---- popovers ----
@@ -373,11 +373,21 @@ function projectOptions(state: State): string {
   return issueProjects(state).map((p) => projectOption('project', p.id, p, p.id === state.project?.id, state.saved.projectPictures[p.id]?.src)).join('') || '<p class="note">No project in Orca has a GitHub repository.</p>'
 }
 
+/** What a right-click on a session shows. */
+const sessionMenu = (row: string): string =>
+  `<div class="pop session-pop" data-key="${esc(`session:${row}`)}" role="menu" aria-label="Session"><button class="menu-item" role="menuitem" ${act('rename', row)}>${icon('pencil', 14)}Rename</button></div>`
+
 export function popoverView(state: State): string {
+  const menu = menuRow(state.popover)
+  if (menu !== null) {
+    return sessionMenu(menu)
+  }
   const { popover, project } = state
   const input = listInput(state)
   const picking = pickingColor(popover)
   const picker = picking === null ? null : colorPicker(state.workflows, picking)
+  const editing = editingCommand(popover)
+  const form = editing === null ? null : workflowForm(state, editing)
   let title = ''
   let content = ''
   let footer = ''
@@ -385,6 +395,9 @@ export function popoverView(state: State): string {
   if (popover === 'project') {
     title = 'Select a project'
     content = projectOptions(state)
+  } else if (popover === 'new-session') {
+    title = 'New session'
+    content = newSessionForm(state)
   } else if (popover === 'prompt' && project) {
     title = 'Prompt template'
     content = promptEditor(state, project)
@@ -397,14 +410,16 @@ export function popoverView(state: State): string {
   } else if (popover === 'view' && input) {
     title = 'View options'
     content = viewSettings(state)
+  } else if (form) {
+    ;({ title, content, footer } = form)
   } else if (picker) {
     title = 'Colour'
     content = picker
   } else {
     return ''
   }
-  return `<section class="pop ${picker ? 'color' : popover}-pop" data-key="${esc(popover!)}" role="dialog" aria-label="${title}">
+  return `<section class="pop ${picker ? 'color' : form ? 'command' : popover}-pop" data-key="${esc(popover!)}" role="dialog" aria-label="${title}">
     ${popover === 'project' ? '' : `<header><h3>${title}</h3>${clear}<button class="square" ${act('close')} ${tip(`Close ${title.toLowerCase()}`)}>${icon('close', 17)}</button></header>`}
     <div class="contents">${content}</div>${footer}
-  </section>`
+  </section>${popover === 'new-session' ? newSessionList(state) : form ? workflowProjects(state) : ''}`
 }

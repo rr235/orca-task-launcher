@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Task Launcher does not work as expected.
+description: Something in Task Radar does not work as expected.
 labels: ["bug", "needs-triage"]
 body:
   - type: input
@@ -30,7 +30,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open the Task Launcher panel
+        1. Open the Task Radar panel
         2. Start an issue
         3. ...
     validations:

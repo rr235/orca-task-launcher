@@ -1,9 +1,9 @@
-# Task Launcher
+# Task Radar
 
 Turn GitHub issues into active coding sessions, right from Orca’s sidebar. Choose an issue,
 give your agent a prompt, and start working in a dedicated branch and worktree.
 
-![Task Launcher in dark and light themes](assets/cover.png)
+![Task Radar in dark and light themes](assets/cover.png)
 
 ## Features
 
@@ -13,16 +13,16 @@ give your agent a prompt, and start working in a dedicated branch and worktree.
 - **Use your prompt from Tasks too.** Starting an issue from Orca’s Tasks view fills the agent’s input with your template, ready to edit.
 - **Find what matters.** Filter by session, label, issue type, assignee, milestone or author, and by status and size when you use GitHub Projects. Search by title, number or label, and choose how the list groups and sorts.
 - **Keep track of progress.** See each started issue’s agent sessions by name, with their worktree and branch, and jump straight into the one at work.
-- **See every open session.** The Sessions tab lists each agent session open in Orca, in any project, whether an issue started it or not, and the Bots tab beside it lists your Orca bots with theirs. Press one to open it. Press the star beside a session or a bot to keep it in the Favourites at the top. Press a section's title bar, or the plus or minus at its end, to open or close it.
+- **See every open session.** The Sessions section lists each agent session open in Orca, in any project, whether an issue started it or not, and the Bots section above it lists your Orca bots with theirs. Press one to open it. Press the star beside a session or a bot to keep it in the Favourites at the top. Right-click a session to rename it, in Orca too. Press New to start one in any project, with the agent and first message you choose. Press a section's title bar to open or close it.
 - **Bring in GitHub Projects.** Choose which available board fields appear alongside your issues.
 - **Run your commands.** Save what you often run in a project, one step or several in order, and run it with one click, whichever project is selected. See what is running, open its URL or terminal, and stop it.
 - **Match your Orca theme.** The panel takes its background and text colours from the theme you use. The sun or moon at the bottom left switches it between light and dark.
 
 ## Get started
 
-Requires **Orca 1.4.268+** and **GitHub CLI (`gh`)** signed in with access to your repository.
+Requires **Orca 1.4.274+** and **GitHub CLI (`gh`)** signed in with access to your repository.
 
-Install Task Launcher from the Orca community catalog:
+Install Task Radar from the Orca community catalog:
 
 - [Plugin page](https://onorca.dev/plugins/rr235/orca-task-launcher)
 
@@ -32,7 +32,7 @@ press **Install**. Orca keeps it updated.
 Once installed:
 
 1. In Orca’s left sidebar, select a workspace of a project whose repository is on GitHub.
-2. Open **Task Launcher**, the rocket panel in the right sidebar.
+2. Open **Task Radar**, the radar panel in the right sidebar.
 3. Set your template with the pencil icon beside the project in **Issues** and press **Start** (the play button) on an issue.
 
 Your agent receives the prompt and starts in the linked worktree.
@@ -56,7 +56,7 @@ and summarize your changes.
 
 ## GitHub Projects
 
-Task Launcher works without GitHub Projects. If your issues are on a project board, you can show
+Task Radar works without GitHub Projects. If your issues are on a project board, you can show
 its fields on each issue. A Status or Size field also filters and groups the list. This needs the
 `read:project` scope on your `gh` sign-in:
 
@@ -68,21 +68,21 @@ gh auth refresh -s read:project
 
 A command is one or more steps that run in order in one Orca terminal, in the project's main checkout.
 
-1. Open the **Commands** section at the bottom of the panel and press **New**.
+1. Press **New** in the **Commands** bar at the bottom of the panel.
 2. Choose the project, a name, a colour and the steps.
 3. Optionally, add the URL it serves. Without one, it is read from the server's output.
 4. Press **Create**, then **Run**.
 
 Commands of one project share a tab, split horizontally or vertically, unless you choose
-**Open a new tab**. Press a command's icon to change its colour, or the gear above the list to edit,
+**New tab**. Press a command's icon to change its colour, or the gear in the **Commands** bar to edit,
 reorder and delete commands.
 
-A green dot marks a running command. Finding a server that was started outside Task Launcher needs
+A green dot marks a running command. Finding a server that was started outside Task Radar needs
 `lsof` and `ps`, which macOS includes; Commands are not tested on Linux or Windows yet.
 
 ## What it runs
 
-Task Launcher runs code on your machine, so Orca asks you to approve it. It:
+Task Radar runs code on your machine, so Orca asks you to approve it. It:
 
 - reads issues and board fields with `gh`, signed in as you
 - creates and opens worktrees with the Orca CLI (`orca-ide` on Linux)

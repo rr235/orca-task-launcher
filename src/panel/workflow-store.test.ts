@@ -3,7 +3,8 @@ import type { WorkflowInput, WorkflowStatus } from '../protocol'
 import { held, openStore, settle } from './testing'
 import type { Store } from './store'
 import { draftProblem, type WorkflowState } from './workflow-store'
-import { colorPicker, workflowBody } from './workflow-view'
+import { popoverView } from './view'
+import { colorPicker, manageButton, workflowBody } from './workflow-view'
 
 const workflow = (id: string, change: Partial<WorkflowStatus> = {}): WorkflowStatus => ({ id, name: `Run ${id}`, steps: ['bun run dev'], projectId: 'web', url: null, up: false, terminal: null, ...change })
 const PROJECTS = [{ id: 'web', name: 'Web', path: '/w/web' }, { id: 'docs', name: 'Docs', path: '/w/docs' }, { id: 'far', name: 'Far', path: null }]
@@ -68,23 +69,96 @@ test('a new workflow is checked and saved', () =>
     workflows.editDraft({ url: '' })
     await workflows.save()
     assert.equal(calls.filter(([name]) => name === 'workflow.save').length, 1)
-    assert.deepEqual([state.mode, state.list?.length], ['list', 2])
+    assert.deepEqual([state.draft, state.list?.length], [null, 2])
   }))
 
 test('a refused save keeps the form open with the reason', () =>
-  withWorkflows([workflow('a')], async ({ workflows, state, answers }) => {
+  withWorkflows([workflow('a')], async ({ workflows, state, answers, store }) => {
+    store.set({ popover: 'command:a' })
     answers['workflow.save'] = () => Promise.reject(Object.assign(new Error('Plugin x failed with invalid_params: Stop it first.'), { code: 'invalid_params' }))
     workflows.edit('a')
     await workflows.save()
-    assert.deepEqual([state.mode, state.formError, state.saving], ['edit', 'Stop it first.', false])
-    assert.match(workflowBody(state), /role="alert">Stop it first\./)
+    assert.deepEqual([store.state.popover, state.formError, state.saving], ['command:a', 'Stop it first.', false])
+    assert.match(popoverView(store.state), /role="alert">Stop it first\./)
   }))
 
-test('an unsaved form survives reopening', () =>
-  withWorkflows([workflow('a')], async ({ workflows, kept }) => {
+test('an unsaved form survives reopening, and one that was closed waits until it is asked for', () =>
+  withWorkflows([workflow('a')], async ({ workflows, store, kept }) => {
+    store.set({ popover: 'command:a' })
     workflows.edit('a')
     workflows.editDraft({ steps: ['half a comm'] })
-    await withWorkflows([workflow('a')], ({ state }) => assert.deepEqual([state.mode, state.draft?.steps], ['edit', ['half a comm']]), kept)
+    await withWorkflows([workflow('a')], (again) => {
+      assert.match(popoverView(again.store.state), /Edit command[^]*half a comm/)
+      again.store.set({ popover: null })
+    }, kept)
+    await withWorkflows([workflow('a')], (again) => {
+      assert.equal(popoverView(again.store.state), '')
+      again.store.set({ popover: 'command:a' })
+      again.workflows.edit('a')
+      assert.match(popoverView(again.store.state), /half a comm/)
+    }, kept)
+  }))
+
+test('a form closed with nothing changed, or cancelled, starts afresh, after the panel reopened too', () =>
+  withWorkflows([workflow('a')], async ({ workflows, store, state, kept }) => {
+    const open = (projectId: string) => {
+      store.set({ popover: 'command:' })
+      workflows.edit(null, projectId)
+    }
+    open('web')
+    await withWorkflows([workflow('a')], (again) => {
+      again.store.set({ popover: null })
+      assert.equal(again.state.draft, null)
+    }, new Map(kept))
+    store.set({ popover: null })
+    open('docs')
+    assert.equal(state.draft?.projectId, 'docs')
+    workflows.editDraft({ name: 'Build' })
+    store.set({ popover: 'command:a' })
+    assert.equal(popoverView(store.state), '', 'not the draft of the other form')
+    workflows.edit('a')
+    assert.match(popoverView(store.state), /Edit command[^]*Delete/)
+    workflows.editDraft({ name: 'Other' })
+    workflows.close()
+    assert.deepEqual([store.state.popover, state.draft], [null, null])
+  }))
+
+test('each form keeps its own unsaved draft, after the panel reopened too', () =>
+  withWorkflows([workflow('a')], async ({ workflows, store, state, kept }) => {
+    const open = (panel: { store: Store }, id: string) => {
+      panel.store.set({ popover: `command:${id}` })
+      panel.store.workflows.edit(id || null, 'web')
+    }
+    open({ store }, '')
+    workflows.editDraft({ name: 'Build' })
+    open({ store }, 'a')
+    workflows.editDraft({ name: 'Other' })
+    await withWorkflows([workflow('a')], async (again) => {
+      open(again, '')
+      assert.equal(again.state.draft?.name, 'Build')
+      await again.workflows.setColor('a', 'green')
+      open(again, 'a')
+      assert.deepEqual([again.state.draft?.name, again.state.draft?.color], ['Other', 'green'])
+      again.workflows.close()
+      open(again, 'a')
+      assert.equal(again.state.draft?.name, 'Run a', 'a cancelled draft is gone')
+    }, kept)
+    open({ store }, '')
+    assert.equal(state.draft?.name, 'Build')
+  }))
+
+test('another form opened during a save stays open', () =>
+  withWorkflows([workflow('a')], async ({ workflows, store, state, answers }) => {
+    const save = held<null>()
+    answers['workflow.save'] = () => save.promise
+    store.set({ popover: 'command:a' })
+    workflows.edit('a')
+    const saving = workflows.save()
+    store.set({ popover: 'command:' })
+    workflows.edit(null, 'web')
+    save.resolve(null)
+    assert.equal(await saving, true)
+    assert.deepEqual([store.state.popover, state.draft?.projectId, state.draft?.id], ['command:', 'web', undefined])
   }))
 
 test('a picked colour shows at once and saves only the colour, and a refused one goes back with the reason', () =>
@@ -103,20 +177,19 @@ test('a picked colour shows at once and saves only the colour, and a refused one
     assert.equal(calls.filter(([name]) => name === 'workflow.save').length, 2, 'the same colour is not saved again')
   }))
 
-test('Edit is only in the manage view, and its form closes back to it', () =>
+test('Edit is only in the manage view, which its form leaves open', () =>
   withWorkflows([workflow('a', { color: 'blue' })], async ({ workflows, state }) => {
-    assert.equal(/wf-edit/.test(workflowBody(state)), false)
+    assert.equal(/command:a/.test(workflowBody(state)), false)
+    assert.match(manageButton(state), /Manage commands/)
+    assert.equal(manageButton({ ...state, list: [] }), '')
     assert.match(workflowBody(state, 'a'), /data-value="color:a" aria-expanded="true"/)
     workflows.set({ mode: 'manage' })
-    assert.match(workflowBody(state), /wf-edit/)
+    assert.match(workflowBody(state, null, 'a'), /data-value="command:a" aria-expanded="true"/)
     workflows.edit('a')
     workflows.close()
     assert.equal(state.mode, 'manage')
     assert.match(colorPicker(state, 'a') ?? '', /data-value="blue"[^>]*aria-pressed="true"/)
     assert.equal(colorPicker(state, 'gone'), null)
-    workflows.edit(null, 'web')
-    workflows.close()
-    assert.equal(state.mode, 'list')
   }))
 
 test('moving saves the whole order, and the ends stay put', () =>
@@ -155,7 +228,7 @@ test('a save that ends late leaves the form opened since alone, and still says w
     workflows.editDraft({ name: 'Build' })
     save.resolve(null)
     assert.equal(await saving, false)
-    assert.deepEqual([state.mode, state.draft?.name, state.formError, state.error], ['edit', 'Build', null, 'Could not save Run a.'])
+    assert.deepEqual([state.draft?.name, state.formError, state.error], ['Build', null, 'Could not save Run a.'])
   }))
 
 test('a saved command is shown as text', () =>

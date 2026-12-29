@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a change or a new feature for Task Launcher.
+description: Suggest a change or a new feature for Task Radar.
 labels: ["enhancement", "needs-triage"]
 body:
   - type: textarea
@@ -13,7 +13,7 @@ body:
     id: solution
     attributes:
       label: Proposed solution
-      description: What you would like Task Launcher to do.
+      description: What you would like Task Radar to do.
     validations:
       required: true
   - type: textarea

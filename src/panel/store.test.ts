@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { BoardFields, IssueList, ProjectRef } from '../protocol'
 import { bugReportUrl, CACHED_ISSUES, filtersOf, startKey, templateOf } from './store'
+import { NEW_BRANCH } from './new-session-store'
 import { API, openSession, BOARD, held, issue, ISSUES, openStore, ready, SESSION, settle, WEB, type Panel } from './testing'
 
 const count = (panel: Panel, name: string) => panel.calls.filter(([n]) => n === name).length
@@ -376,4 +377,122 @@ test('a bot shows its own picture, asked for once per version and kept for the n
   } finally {
     panel.stop()
   }
+})
+
+test('a session takes its new name at once, keeps it while Orca still answers with the old one, and gives it up when Orca refuses', async () => {
+  const answer = held<null>()
+  const panel = openStore({ 'project.active': () => ({ project: WEB, sessions: {}, open: [openSession('t:a', { title: 'Plan' })], bots: [] }), 'session.rename': () => answer.promise })
+  await settle()
+  const { store } = panel
+  const title = () => store.state.saved.sessions?.[0]?.title
+  const rename = (name: string) => {
+    store.startRename('sessions:t:a')
+    store.set({ renaming: { row: 'sessions:t:a', name } })
+    return store.saveRename()
+  }
+  await rename('  ')
+  await rename(' Plan ')
+  assert.equal(count(panel, 'session.rename'), 0)
+  const renamed = rename(' The  plan ')
+  await store.check()
+  assert.equal(title(), 'The plan')
+  assert.equal(store.state.renaming, null)
+  assert.deepEqual(panel.calls.find(([name]) => name === 'session.rename')?.[1], { worktreeId: 'web::/w/main', key: 't:a', name: 'The plan' })
+  answer.resolve(null)
+  await renamed
+  panel.answers['session.rename'] = () => Promise.reject(new Error('no'))
+  await rename('Other')
+  assert.equal(title(), 'The plan')
+  assert.equal(store.state.sessionError, 'Could not rename the session.')
+  panel.stop()
+})
+
+test('a new session starts where the person is, keeps its message when it fails, and clears it when it starts', async () => {
+  const choices = {
+    projects: [{ id: API.id, name: 'API', workspaces: [{ id: 'a', name: 'main' }] }, { id: WEB.id, name: 'Web', workspaces: [{ id: 'w', name: 'main' }, { id: 'w2', name: 'fix' }] }, { id: 'notes', name: 'Notes', folder: true, workspaces: [{ id: 'n', name: 'Notes' }] }],
+    agents: [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }],
+    workspaceId: 'w2',
+    agent: 'claude'
+  }
+  const panel = openStore({ 'session.choices': () => choices, 'session.start': () => Promise.reject(new Error('no')) })
+  await settle()
+  const { newSession } = panel.store
+  const { state } = newSession
+  await newSession.load()
+  assert.deepEqual([state.projectId, state.workspaceId, state.agent], [WEB.id, 'w2', 'claude'])
+  newSession.set({ list: 'project' })
+  newSession.pick(API.id)
+  assert.equal(state.list, null)
+  assert.equal(state.workspaceId, 'a')
+  // In a workspace of no project, such as a bot's, the project the panel shows is chosen.
+  choices.workspaceId = 'folder:1'
+  await newSession.load()
+  assert.deepEqual([state.projectId, state.workspaceId], [WEB.id, 'w'])
+  newSession.set({ prompt: 'Fix it' })
+  assert.equal(await newSession.start(), false)
+  assert.equal(state.prompt, 'Fix it')
+  assert.match(state.error ?? '', /Check Orca/)
+  assert.equal(panel.store.state.popover, null)
+  assert.equal(panel.store.state.sessionError, state.error, 'the form is closed, so the panel says it')
+  panel.answers['session.start'] = () => null
+  assert.equal(await newSession.start(), true)
+  assert.deepEqual([state.prompt, state.error, panel.store.state.sessionError], ['', null, null])
+  assert.deepEqual(panel.calls.filter(([name]) => name === 'session.start').at(-1)?.[1], { target: { workspaceId: 'w' }, agent: 'claude', surface: 'chat', prompt: 'Fix it' })
+  // What is typed while a start runs is for the next one.
+  newSession.set({ prompt: 'First' })
+  const starting = newSession.start()
+  newSession.set({ prompt: 'Second' })
+  assert.equal(await starting, true)
+  assert.equal(state.prompt, 'Second')
+  // A form closed and opened again takes only the later answer.
+  const slow = held<typeof choices>()
+  const again = newSession.load()
+  panel.answers['session.choices'] = () => slow.promise
+  const latest = newSession.load()
+  await again
+  assert.equal(state.loading, true)
+  slow.resolve(choices)
+  await latest
+  assert.equal(state.loading, false)
+  // A new branch needs a name.
+  newSession.set({ list: 'workspace' })
+  newSession.pick(NEW_BRANCH)
+  assert.equal(await newSession.start(), false)
+  newSession.set({ branch: 'fix/links' })
+  assert.equal(await newSession.start(), true)
+  assert.deepEqual((panel.calls.filter(([name]) => name === 'session.start').at(-1)?.[1] as { target: object }).target, { projectId: WEB.id, branch: 'fix/links' })
+  // A folder without Git cannot have one.
+  newSession.set({ list: 'project' })
+  newSession.pick('notes')
+  assert.equal(state.workspaceId, 'n')
+  // An open list closes with the form.
+  panel.store.set({ popover: 'new-session' })
+  newSession.set({ list: 'agent' })
+  panel.store.set({ popover: null })
+  assert.equal(state.list, null)
+  panel.stop()
+})
+
+test('a new session goes to the end of the list, and the others keep their places, through a restart of Orca too', async () => {
+  const answer = (keys: string[]) => () => ({ project: null, sessions: {}, open: keys.map((key) => openSession(key)), bots: [] })
+  const first = openStore({ 'project.active': answer(['a', 'c']) })
+  await settle()
+  const keys = () => first.store.state.saved.sessions?.map((s) => s.key)
+  first.answers['project.active'] = answer(['a', 'b', 'c'])
+  await first.store.check()
+  assert.deepEqual(keys(), ['a', 'c', 'b'])
+  first.answers['project.active'] = answer([])
+  await first.store.check()
+  first.stop()
+  const next = openStore({ 'project.active': answer(['a', 'aa', 'b', 'c']) }, first.kept)
+  await settle()
+  next.stop()
+  assert.deepEqual(next.store.state.saved.sessions?.map((s) => s.key), ['a', 'c', 'b', 'aa'])
+  // However many come and go, one that stays open is not forgotten.
+  const passing = Array.from({ length: 300 }, (_, i) => `passing-${i}`)
+  next.answers['project.active'] = answer(['a', 'c', ...passing])
+  await next.store.check()
+  next.answers['project.active'] = answer(['c', 'a', 'last'])
+  await next.store.check()
+  assert.deepEqual(next.store.state.saved.sessions?.map((s) => s.key), ['a', 'c', 'last'])
 })

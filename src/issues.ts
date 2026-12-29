@@ -1,6 +1,6 @@
 // Pure reads of the `orca` and `gh` CLI output the issue list is built from, and the worktree create
 // command a Start runs. The worker does the I/O; everything here is testable without it.
-import type { AgentSession, BoardFields, Bot, Issue, IssueList, OpenSession, Session } from './protocol'
+import type { AgentSession, BoardFields, Bot, Issue, IssueList, OpenSession, ProjectLook, Session } from './protocol'
 
 type WorktreeRow = {
   id?: string
@@ -9,6 +9,9 @@ type WorktreeRow = {
   branch?: string | null
   linkedIssue?: number | null
   isArchived?: boolean
+  isMainWorktree?: boolean
+  isBare?: boolean
+  hostId?: string
 }
 type AgentRow = {
   paneKey?: string | null
@@ -47,9 +50,9 @@ type PsRow = {
   sortOrder?: number | null
 }
 
-const worktreeRows = (listJson: string): WorktreeRow[] =>
+export const worktreeRows = (listJson: string): WorktreeRow[] =>
   (JSON.parse(listJson) as { result?: { worktrees?: WorktreeRow[] } }).result?.worktrees ?? []
-const psRows = (psJson: string): PsRow[] =>
+export const psRows = (psJson: string): PsRow[] =>
   (JSON.parse(psJson) as { result?: { worktrees?: PsRow[] } }).result?.worktrees ?? []
 
 /** Orca's project id for the worktree selected in the sidebar, or null when none is selected. */
@@ -60,6 +63,13 @@ export function activeProjectId(psJson: string, listJson: string): string | null
   }
   return worktreeRows(listJson).find((row) => row.id === active)?.projectId ?? null
 }
+
+/** How Orca shows each worktree's project, by worktree id: `orca worktree ps` leaves the project's id out. */
+export const looksByWorktree = (listJson: string, looks: ReadonlyMap<string, ProjectLook>): Map<string, ProjectLook> =>
+  new Map(worktreeRows(listJson).flatMap(({ id, projectId }) => {
+    const look = looks.get(projectId ?? '')
+    return id && look ? [[id, look] as const] : []
+  }))
 
 // A chat session's pane key; a terminal's is `<tabId>:<leafId>`.
 const CHAT_PANE = 'structured-agent-session-'
@@ -137,13 +147,14 @@ export const botsOf = (psJson: string): (Omit<Bot, 'picture'> & { folder: string
  * Every agent session open in Orca, by project name and then as Orca's sidebar orders their workspaces, so
  * the list holds still as agents change state. A workspace that `tabCounts` misses counts its chats and terminals.
  */
-export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, number> = new Map()): OpenSession[] {
+export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, number> = new Map(), looks: ReadonlyMap<string, ProjectLook> = new Map()): OpenSession[] {
   return psRows(psJson)
     .filter((row) => row.worktreeId && !row.isArchived)
     .sort((a, b) => (a.repo ?? '').localeCompare(b.repo ?? '') || place(b) - place(a))
     .flatMap((row) => {
       const workspace = row.displayName ?? ''
       const project = row.repo || 'Other'
+      const look = looks.get(row.worktreeId as string)
       const agents = agentSessions(row.agents ?? [], workspace)
       const tabs = tabCounts.get(row.worktreeId as string) ?? agents.filter((agent) => agent.chat).length + (row.liveTerminalCount ?? 0)
       return agents
@@ -158,12 +169,16 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
           workspace,
           branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,
           project,
+          ...(look ? { projectLook: look } : {}),
           issue: row.linkedIssue ?? null,
           bot: Boolean(row.botHome),
           otherTabs: agent.chat && tabs > 1
         }))
     })
 }
+
+/** The id `orca chat rename` takes for the chat in `paneKey`, or null for a terminal session. */
+export const chatIdOf = (paneKey: string): string | null => (paneKey.startsWith(CHAT_PANE) ? paneKey.slice(CHAT_PANE.length).split(':')[0] || null : null)
 
 type TerminalRow = { handle?: string; tabId?: string; leafId?: string; orphaned?: boolean; connected?: boolean }
 
@@ -181,10 +196,10 @@ export function terminalHandleFor(listJson: string, paneKey: string): string | n
 }
 
 // Agent icons shipped in assets/agents/, by Orca's agent type.
-const AGENT_ICONS = new Set(['claude', 'codex'])
+const AGENT_ICONS: Record<string, string> = { claude: 'claude', 'claude-agent-teams': 'claude', codex: 'codex' }
 
 /** The agent's icon file, or null for an agent without one. */
-export const agentIcon = (agent: string | null): string | null => (agent && AGENT_ICONS.has(agent) ? `assets/agents/${agent}.png` : null)
+export const agentIcon = (agent: string | null): string | null => (agent && Object.hasOwn(AGENT_ICONS, agent) ? `assets/agents/${AGENT_ICONS[agent]}.png` : null)
 
 // The issues come from the repo alone. Project boards are optional and load separately: BOARDS_QUERY
 // needs the `read:project` scope and boards to exist, and the issues never wait on it.
@@ -443,7 +458,7 @@ export function parseRepoIssues(pages: string[]): { issues: Issue[]; viewer: str
   return { issues, viewer: data[0]?.viewer?.login ?? null }
 }
 
-const AGENT_LABELS: Record<string, string> = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini' }
+const AGENT_LABELS: Record<string, string> = { claude: 'Claude', 'claude-agent-teams': 'Claude Agent Teams', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini' }
 
 export const agentLabel = (agent: string): string =>
   AGENT_LABELS[agent] ?? agent.charAt(0).toUpperCase() + agent.slice(1)
