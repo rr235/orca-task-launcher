@@ -19,21 +19,25 @@ export function agentImage(agent: string | null, size: number): string {
   return agent === 'grok' ? icon('grok', size, 'agent-img') : icon('prompt', size)
 }
 
-/** The class that gives the outline of a tab the colour of the agent. */
-const TAB_COLORS: Record<string, string> = { claude: 'claude', 'claude-agent-teams': 'claude', codex: 'codex', grok: 'grok' }
-/** The session's agent; half of it joined to the outline of a tab when its workspace has other tabs. */
-const sessionImage = (s: OpenSession): string => (s.otherTabs ? `<span class="tabs-img${s.agent && s.agent in TAB_COLORS ? ` ${TAB_COLORS[s.agent]}` : ''}">${agentImage(s.agent, 13)}</span>` : agentImage(s.agent, 13))
-/** The icon of the session's project in Orca, or nothing for a folder outside any project. */
-const projectImage = (state: State, s: OpenSession): string =>
-  s.projectLook ? projectLogo({ name: s.project, ...s.projectLook }, state.saved.projectPictures[s.projectLook.id]?.src) : ''
-/** What a press on the session does. */
-const openHint = (s: OpenSession): string => (s.otherTabs ? `Open the workspace of ${s.title}, which has several tabs open` : `Open ${s.title}`)
-
 /** The bot's own picture, or a robot without one. */
 function botImage(state: State, worktreeId: string): string {
   const picture = state.saved.botPictures[worktreeId]
   return picture ? `<img class="bot-img" alt="" src="${esc(picture.src)}">` : icon('bot', 16, 'bot-img')
 }
+
+/** The class that gives the outline of a tab the colour of the agent. */
+const TAB_COLORS: Record<string, string> = { claude: 'claude', 'claude-agent-teams': 'claude', codex: 'codex', grok: 'grok' }
+/** The session's agent; half of it joined to the outline of a tab when its workspace has other tabs. */
+const tabImage = (s: OpenSession): string => (s.otherTabs ? `<span class="tabs-img${s.agent && s.agent in TAB_COLORS ? ` ${TAB_COLORS[s.agent]}` : ''}">${agentImage(s.agent, 13)}</span>` : agentImage(s.agent, 13))
+/** The picture of the bot whose workspace the session runs in, as its own or as a fork of it, else its agent. */
+const sessionImage = (state: State, s: OpenSession): string => (s.bot || state.saved.bots?.some((bot) => bot.worktreeId === s.worktreeId) ? botImage(state, s.worktreeId) : tabImage(s))
+/** The icon of the session's project in Orca, or nothing for a folder outside any project. */
+const projectImage = (state: State, s: OpenSession): string =>
+  s.projectLook ? projectLogo({ name: s.project, ...s.projectLook }, state.saved.projectPictures[s.projectLook.id]?.src) : ''
+/** The mark of a fork, which has the name of the session it came from. */
+const forkMark = (s: OpenSession): string => (s.forked ? `<span class="fork" title="Fork">${icon('fork', 12)}<span class="sr">Fork</span></span>` : '')
+/** What a press on the session does. */
+const openHint = (s: OpenSession): string => (s.otherTabs ? `Open the workspace of ${s.title}, which has several tabs open` : `Open ${s.title}`)
 
 /** The agents and every subagent under them, each with how deep it is. */
 export const allAgents = (agents: AgentSession[], depth = 0): { agent: AgentSession; depth: number }[] =>
@@ -58,13 +62,13 @@ function star(state: State, key: string, name: string): string {
 /** The bot's own open sessions; a fork of one runs in the same workspace and is not among them. */
 const botSessions = (state: State, worktreeId: string): OpenSession[] => (state.saved.sessions ?? []).filter((s) => s.bot && s.worktreeId === worktreeId)
 
-type Favourite = { key: string; /** A session, which can be renamed, and not a bot. */ named?: boolean; worktreeId: string; session: string; image: string; /** The icon of the session's project, after the title. */ project?: string; title: string; hint: string; state: OpenSession['state']; closed?: boolean }
+type Favourite = { key: string; /** A session, which can be renamed, and not a bot. */ named?: boolean; worktreeId: string; session: string; image: string; /** What a session has after its title: the mark of a fork, and its project's icon. */ marks?: string; title: string; hint: string; state: OpenSession['state']; closed?: boolean }
 
 /** What a favourite shows: a session while it is open, or a bot, open or not. */
 function favouriteOf(state: State, key: string): Favourite | [] {
   const s = state.saved.sessions?.find((one) => one.key === key && !one.bot)
   if (s) {
-    return { key, named: true, worktreeId: s.worktreeId, session: key, image: sessionImage(s), project: projectImage(state, s), title: s.title, hint: s.otherTabs ? openHint(s) : `Open ${s.title} in ${s.project}`, state: s.state }
+    return { key, named: true, worktreeId: s.worktreeId, session: key, image: sessionImage(state, s), marks: forkMark(s) + projectImage(state, s), title: s.title, hint: s.otherTabs ? openHint(s) : `Open ${s.title} in ${s.project}`, state: s.state }
   }
   const bot = state.saved.bots?.find((one) => one.worktreeId === key)
   if (!bot) {
@@ -79,7 +83,7 @@ function favouriteOf(state: State, key: string): Favourite | [] {
 /** The favourite sessions and bots, from any project. A row drags to its place, except while its name is a field, where a drag selects text. */
 export function favouritesSection(state: State): string {
   const row = (f: Favourite) => `<div class="favourite sortable${on(Boolean(f.closed), 'closed')}"${state.renaming?.row === `favourites:${f.key}` ? '' : ' draggable="true"'} data-item="${esc(f.key)}" data-key="favourite-${esc(f.key)}"${f.named ? ` data-menu="favourites:${esc(f.key)}"` : ''}>
-      ${rowMain(state, `favourites:${f.key}`, 'favourite-main', `${act('show-session', f.worktreeId)} data-part="${esc(f.session)}" title="${esc(f.hint)}"`, (title) => `${f.image}${title}${f.project ?? ''}${stateDot(f.state)}`, `<span class="favourite-title">${esc(f.title)}</span>`)}${star(state, f.key, f.title)}
+      ${rowMain(state, `favourites:${f.key}`, 'favourite-main', `${act('show-session', f.worktreeId)} data-part="${esc(f.session)}" title="${esc(f.hint)}"`, (title) => `${f.image}${title}${f.marks ?? ''}${stateDot(f.state)}`, `<span class="favourite-title">${esc(f.title)}</span>`)}${star(state, f.key, f.title)}
     </div>`
   return sectionView(state, 'favourites', 'Favourites', () => state.saved.favourites.flatMap((key) => favouriteOf(state, key)).map(row).join('') || '<p class="hint">Star a session or bot to keep it here.</p>')
 }
@@ -92,8 +96,8 @@ function sessionRow(state: State, s: OpenSession): string {
   const line = (glyph: 'folder' | 'branch', text: string | null) => (text ? `<span class="path">${icon(glyph, 12)}<span>${esc(text)}</span></span>` : '')
   return `<article class="open-session" data-key="open-session-${esc(s.key)}">
     <div class="open-line"${s.bot ? '' : ` data-menu="sessions:${esc(s.key)}"`}>${rowMain(state, `sessions:${s.key}`, 'open-main', `${open(s.key)} title="${esc(openHint(s))}"`, (title) => `
-      ${s.bot ? botImage(state, s.worktreeId) : sessionImage(s)}
-      <span class="open-copy"><span class="open-title">${title}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${s.bot ? '' : projectImage(state, s)}${stateDot(s.state)}</span>${line('folder', home)}${line('branch', s.branch)}</span>
+      ${sessionImage(state, s)}
+      <span class="open-copy"><span class="open-title">${title}${forkMark(s)}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${s.bot ? '' : projectImage(state, s)}${stateDot(s.state)}</span>${line('folder', home)}${line('branch', s.branch)}</span>
     `, `<span class="open-name">${esc(s.title)}</span>`)}${s.bot ? star(state, s.worktreeId, s.workspace) : star(state, s.key, s.title)}</div>
     ${allAgents(s.subagents)
       .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 11)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span>${stateOf(agent) === 'waiting' ? stateDot('waiting') : '<span class="signal live" role="img" aria-label="Working"></span>'}</button>`)

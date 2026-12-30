@@ -309,6 +309,7 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 :is(.open-title, .favourite-main) > .logo { align-self: center; margin-left: 7px; }
 :is(.open-title, .favourite-main) > .logo svg { width: 10px; height: 10px; }
 .open-main .path span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fork { display: inline-flex; flex: none; align-self: center; margin-left: 6px; color: var(--muted); }
 .open-state { flex: none; }
 .open-state .signal { width: 8px; height: 8px; }
 .open-state.working .signal { background: var(--dot); }

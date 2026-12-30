@@ -461,5 +461,6 @@ test('every open session shows, with an issue or without, and holds its place as
   assert.deepEqual([otherTabs([chat('1')], 0), otherTabs([chat('1'), chat('2')], 0), otherTabs([chat('1')], 1), otherTabs([chat('1'), { paneKey: 't1:a' }], 1)], [[false], [true, true], [true], [true, false]])
   assert.deepEqual([otherTabs([chat('1')], 0, 3), otherTabs([chat('1')], 1, 1)], [[true], [false]], 'files and browser pages are tabs too, and a terminal without a tab is none')
   assert.deepEqual(open('done').filter((s) => s.bot).map((s) => s.key), ['t8:h'], 'a fork of a bot is not the bot')
+  assert.deepEqual(open('done').filter((s) => s.forked).map((s) => s.key), ['t8:k'])
   assert.deepEqual(botsOf(JSON.stringify({ result: { worktrees: rows('done') } })), [{ worktreeId: 'folder:3', name: 'Sweeper', folder: null }, { worktreeId: 'folder:2', name: 'Helper', folder: '/bots/helper' }])
 })

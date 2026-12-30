@@ -84,6 +84,8 @@ export type OpenSession = {
   issue: number | null
   /** Whether it is the own session of one of Orca's bots; a fork of one is a session like any other. */
   bot: boolean
+  /** Whether it was forked from another session, whose name it keeps. */
+  forked?: true
   /** Whether opening it can land on another tab: a chat Orca cannot focus, in a workspace with more tabs open. */
   otherTabs: boolean
 }

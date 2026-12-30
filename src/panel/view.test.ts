@@ -90,21 +90,24 @@ test('the Sessions section lists every open session by project, without a GitHub
 
 test('the Bots section lists every bot with its sessions, which the Sessions section leaves out', async () => {
   const inBot = { worktreeId: 'folder:1', workspace: 'Helper', branch: null, project: 'Bots', bot: true }
-  const open = [openSession('a', { ...inBot, title: 'Helper', state: 'working' }), openSession('b', { ...inBot, title: 'Weekly check' }), openSession('c', { title: 'Plan' }), openSession('d', { ...inBot, bot: false, title: 'Fork', state: 'waiting' })]
+  const open = [openSession('a', { ...inBot, title: 'Helper', state: 'working' }), openSession('b', { ...inBot, title: 'Weekly check' }), openSession('c', { title: 'Plan' }), openSession('d', { ...inBot, bot: false, forked: true, title: 'Helper', state: 'waiting' })]
   const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [{ worktreeId: 'folder:2', name: 'Sweeper', picture: null }, { worktreeId: 'folder:1', name: 'Helper', picture: 'v1' }] }) })
   const bots = () => contentOf(store.state, 'bots')
-  assert.equal(words(contentOf(store.state, 'sessions')), 'Plan Web main Fork Waiting Bots / Helper', 'a fork of a bot is a session')
+  assert.equal(words(contentOf(store.state, 'sessions')), 'Plan Web main Helper Fork Waiting Bots', 'a fork of a bot is a session, marked as one')
   assert.equal(words(bots()), 'Sweeper Helper Working Weekly check Helper')
   assert.match(bots(), /data-action="show-session" data-value="folder:2"/)
   store.update({ botPictures: { 'folder:1': { version: 'v1', src: 'data:image/webp;base64,AA"' } } })
   assert.equal(bots().match(/<img class="bot-img" alt="" src="data:image\/webp;base64,AA&quot;">/g)?.length, 2)
   assert.equal(bots().match(/<svg class="icon bot-img"/g)?.length, 1)
+  assert.deepEqual(contentOf(store.state, 'sessions').match(/class="(bot|agent)-img"/g), ['class="agent-img"', 'class="bot-img"'], 'the fork has the picture of its bot')
   // A star is the bot's, so it holds with no session open, and shows once for several.
   assert.match(bots(), /data-value="folder:2" aria-pressed="false" title="Add Sweeper to favourites"/)
   store.toggleFavourite('folder:2')
   store.toggleFavourite('folder:1')
   assert.equal(words(contentOf(store.state, 'favourites')), 'Sweeper Helper Working')
   assert.match(contentOf(store.state, 'favourites'), /data-value="folder:1" data-part="a"/)
+  store.toggleFavourite('d')
+  assert.equal(words(contentOf(store.state, 'favourites')), 'Sweeper Helper Working Helper Fork Waiting')
   store.update({ sessions: open.slice(0, 2) })
   assert.match(words(contentOf(store.state, 'sessions')), /No open sessions/)
   store.update({ bots: [] })

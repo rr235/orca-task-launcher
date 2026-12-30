@@ -175,6 +175,7 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
           ...(look ? { projectLook: look } : {}),
           issue: row.linkedIssue ?? null,
           bot: Boolean(row.botHome) && !forks.has(agent.key),
+          ...(forks.has(agent.key) ? { forked: true as const } : {}),
           otherTabs: agent.chat && tabs > 1
         }))
     })
