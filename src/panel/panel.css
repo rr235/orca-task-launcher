@@ -23,7 +23,7 @@
   --muted-step: 76%; --faint-step: 72%; --quiet-step: 68%;
   --accent: var(--text); --run: color-mix(in srgb, var(--text) 90%, var(--paper));
   --blue: #215dc8; --green: #107051; --amber: #985508; --orange: #ad480b; --berry: #ae3862; --violet: #6d46b8; --gray: #545f70;
-  --dot: #239964;
+  --dot: #239964; --stop: #d02c2c;
   --claude-edge: drop-shadow(0 0 .2px #d97757);
   --grok: #000;
   --lift: 0 1px 2px #191c3010;
@@ -38,7 +38,7 @@
   --paper: #1b1c21; --text: #d3d4d9; --ink: color-mix(in srgb, var(--text) 45%, #fff);
   --muted-step: 71%; --faint-step: 67%; --quiet-step: 62%;
   --blue: #91b8ff; --green: #74dbb0; --amber: #f6be71; --orange: #ae5826; --berry: #ffa0c1; --violet: #c3a9ff; --gray: #b3bacc;
-  --dot: #4ac58e;
+  --dot: #4ac58e; --stop: #f25555;
   --claude-edge: none;
   --grok: #fff;
   --lift: inset 0 1px #f4f6ff05;
@@ -421,7 +421,10 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 .wf-item { min-width: 0; position: relative; padding: 0 7px; border-radius: 6px; }
 .wf-line { display: flex; align-items: center; gap: 4px; min-height: 31px; }
 .wf-main { flex: 1; align-self: stretch; justify-content: flex-start; gap: 4px; min-width: 0; }
-.wf-symbol { flex: none; width: 27px; height: 27px; margin: 0 -1px 0 -5px; border-radius: 6px; }
+.wf-symbol { flex: none; width: 27px; height: 27px; margin: 0 -1px 0 -5px; border-radius: 6px; color: var(--muted); }
+/* The terminal icon, and in its place on hover, focus or with the form open, the pencil. */
+.wf-symbol .icon + .icon, :is(.wf-line:hover .wf-symbol, .wf-symbol:is(:focus-visible, [aria-expanded=true])) .icon:first-child { display: none; }
+:is(.wf-line:hover .wf-symbol, .wf-symbol:is(:focus-visible, [aria-expanded=true])) .icon + .icon { display: block; }
 .wf-symbol:is(:hover, [aria-expanded=true]) { background: var(--well); }
 .wf-main .turn { opacity: 0; color: var(--muted); }
 .wf-main[aria-expanded=false] .turn { transform: rotate(-90deg); }
@@ -432,10 +435,9 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 .wf-icon:hover { background: var(--well); }
 .wf-execute { flex: none; width: 24px; height: 24px; margin-right: -4px; border-radius: 6px; color: var(--run); }
 .wf-execute.start:hover { background: var(--well); color: var(--ink); }
-.wf-execute.stop { color: var(--berry); }
-.wf-execute.stop:hover { background: color-mix(in srgb, var(--berry) 12%, var(--paper)); }
+.wf-execute.stop { color: var(--stop); }
+.wf-execute.stop:hover { background: color-mix(in srgb, var(--stop) 12%, var(--paper)); }
 .wf-execute.stop .icon { fill: currentColor; }
-.wf-main .open-state { margin-inline: 5px 2px; }
 .wf-output { margin: 2px 0 10px; padding: 11px 14px 12px; line-height: 1.5; border: 1px solid var(--line); border-radius: 9px; background: var(--low); overflow-wrap: anywhere; }
 .wf-path { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: .752rem; font-weight: 560; color: var(--text); }
 .wf-path .icon { color: var(--muted); }
@@ -444,11 +446,10 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 .wf-output code { display: flex; gap: 8px; font: 440 .755rem/1.76 var(--mono); white-space: pre-wrap; }
 .wf-output code > span { flex-shrink: 0; min-width: 14px; color: var(--muted); }
 .wf-output code:has(+ .ctrl) { margin-bottom: 9px; }
-.sortable { cursor: grab; }
-.sortable .wf-name { flex: 1; }
-/* In line with the tick above. */
-.sortable .wf-icon { margin-right: -6px; }
-.wf-handle { flex: none; height: 28px; border-radius: 6px; color: var(--muted); cursor: grab; }
+/* Rows that drag into order */
+[draggable=true] { cursor: grab; }
+/* A picture would drag by itself instead of its row. */
+.sortable img { -webkit-user-drag: none; }
 .sortable.dragging { opacity: .46; }
 .sortable.drop-above { box-shadow: 0 -2px var(--accent); }
 .sortable.drop-below { box-shadow: 0 2px var(--accent); }
@@ -483,9 +484,6 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 .feedback-lead .icon { flex: none; color: var(--tone); }
 .feedback-link { margin-bottom: 10px; font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .wf-palette { display: grid; grid-template-columns: repeat(6, 31px); gap: 3px; margin-left: -7px; }
-.color-pop { left: calc(var(--pad) - 5px); right: auto; width: auto; }
-.color-pop .contents { padding: 6px 9px 9px; }
-.color-pop .wf-palette { margin-left: 0; }
 .wf-palette button { width: 31px; height: 31px; }
 .wf-palette button:hover { background: var(--well); }
 .wf-palette .sw { width: 17px; height: 17px; }

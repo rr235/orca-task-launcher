@@ -13,7 +13,6 @@ const FAST_POLL_MS = 2000
 const START_CHECKS = 10
 
 export type Draft = { id?: string; name: string; color?: Tone; projectId: string; steps: string[]; url: string; layout: WorkflowLayout; newTab: boolean }
-export type Mode = 'list' | 'manage'
 
 export type WorkflowState = {
   /** Null until the first answer. */
@@ -22,7 +21,6 @@ export type WorkflowState = {
   error: string | null
   open: Set<string>
   pending: Record<string, 'start' | 'stop'>
-  mode: Mode
   /** What the form holds; kept when it closes without Cancel, unless nothing was changed. */
   draft: Draft | null
   /** Whether the list of projects is open over the form. */
@@ -35,7 +33,7 @@ const LOAD_FAILED = 'Could not load the commands.'
 const SAVED_KEY = 'workflows'
 /** `untouched` is the draft as its form opened, as JSON, to tell whether anything was changed. */
 type Kept = { draft: Draft; untouched: string }
-type Saved = Pick<WorkflowState, 'list' | 'projects' | 'mode' | 'draft'> & Partial<Pick<Kept, 'untouched'>> & { /** The unsaved drafts of the other forms, by command, and by '' for a new one. */ others?: Record<string, Kept> }
+type Saved = Pick<WorkflowState, 'list' | 'projects' | 'draft'> & Partial<Pick<Kept, 'untouched'>> & { /** The unsaved drafts of the other forms, by command, and by '' for a new one. */ others?: Record<string, Kept> }
 
 /** What is missing before the form can be saved, or null. */
 export function draftProblem(draft: Draft): string | null {
@@ -76,8 +74,6 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
     error: null,
     open: new Set(),
     pending: {},
-    // An earlier version kept the open form as a mode.
-    mode: saved?.mode === 'manage' ? 'manage' : 'list',
     draft: saved?.draft ?? null,
     choosingProject: false,
     formError: null,
@@ -97,8 +93,8 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
   // An unsaved form is kept too: Orca closes the page whenever another sidebar tab shows.
   function commit(change: Partial<WorkflowState> = {}): void {
     Object.assign(state, change)
-    const { list, projects, mode, draft } = state
-    local.set(SAVED_KEY, { list, projects, mode, draft, untouched, others } satisfies Saved)
+    const { list, projects, draft } = state
+    local.set(SAVED_KEY, { list, projects, draft, untouched, others } satisfies Saved)
     changed()
   }
 
@@ -233,22 +229,6 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
     }
   }
 
-  /** Gives a saved workflow another colour, shown at once and then saved. */
-  async function setColor(id: string, color: Tone): Promise<void> {
-    const w = state.list?.find((item) => item.id === id)
-    if (!w || (w.color ?? 'gray') === color) {
-      return
-    }
-    if (state.draft?.id === id) {
-      editDraft({ color })
-    } else if (others[id]) {
-      others[id].draft.color = color
-    }
-    const { name, steps, projectId } = w
-    const list = (state.list ?? []).map((item) => (item.id === id ? { ...item, color } : item))
-    await saveShown(list, () => orca.plugin.request('workflow.save', { id, name, steps, projectId, color }), `Could not save the colour of ${name}.`)
-  }
-
   function drop(): void {
     ++opened
     commit({ draft: null, choosingProject: false, formError: null })
@@ -333,5 +313,5 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
     }
   }
 
-  return { state, run, load: reload, start, stop, show, toggleOpen, edit, editDraft, setColor, close, hide, save, remove, move, set: commit }
+  return { state, run, load: reload, start, stop, show, toggleOpen, edit, editDraft, close, hide, save, remove, move, set: commit }
 }

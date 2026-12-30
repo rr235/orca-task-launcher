@@ -264,6 +264,27 @@ test('favourite sessions show in the order they were added, while they are open'
   assert.deepEqual(next.store.state.saved.favourites, ['b'])
 })
 
+test('a favourite moves to the place of another, past one that is closed, and stays there', async () => {
+  const open = [openSession('a', { title: 'Plan' }), openSession('c', { title: 'Fix' })]
+  const first = openStore({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [] }) })
+  await settle()
+  first.stop()
+  const { store } = first
+  store.update({ favourites: ['a', 'closed', 'c'] })
+  assert.equal(contentOf(store.state, 'favourites').match(/draggable="true" data-item=/g)?.length, 2)
+  store.moveFavourite('a', 2)
+  assert.deepEqual(store.state.saved.favourites, ['closed', 'c', 'a'])
+  assert.equal(words(contentOf(store.state, 'favourites')), 'Fix Plan')
+  for (const [key, to] of [['a', 3], ['a', -1], ['gone', 0]] as const) {
+    store.moveFavourite(key, to)
+  }
+  const next = openStore({}, first.kept)
+  next.stop()
+  assert.deepEqual(next.store.state.saved.favourites, ['closed', 'c', 'a'])
+  store.startRename('favourites:a')
+  assert.equal(contentOf(store.state, 'favourites').match(/draggable="true"/g)?.length, 1, 'the row with the name field does not drag')
+})
+
 test('a session whose workspace has other tabs says so by its icon, in the sessions and the favourites', async () => {
   const open = [openSession('a', { title: 'Plan', otherTabs: true }), openSession('b', { title: 'Fix' }), openSession('c', { title: 'Look', agent: 'gemini', otherTabs: true })]
   const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [] }) })

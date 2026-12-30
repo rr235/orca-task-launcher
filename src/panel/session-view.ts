@@ -2,7 +2,7 @@
 // in Orca, new ones last, whether an issue started it or not; Bots lists Orca's bots with theirs.
 import { agentIcon, agentLabel, stateOf } from '../issues'
 import type { AgentSession, Bot, OpenSession } from '../protocol'
-import { act, empty, esc, expanded, on, pressed, tip } from './html'
+import { act, empty, esc, expanded, MOVE_KEYS, on, pressed, tip } from './html'
 import { icon } from './icons'
 import { projectLogo } from './project-view'
 import { newButton, sectionView } from './section-view'
@@ -74,10 +74,10 @@ function favouriteOf(state: State, key: string): Favourite | [] {
   return { key, worktreeId: key, session: main?.key ?? '', image: botImage(state, key), title: bot.name, hint: `Open ${bot.name}`, state: main?.state ?? 'idle', closed: !main }
 }
 
-/** The favourite sessions and bots, from any project. */
+/** The favourite sessions and bots, from any project. A row drags to its place, except while its name is a field, where a drag selects text. */
 export function favouritesSection(state: State): string {
-  const row = (f: Favourite) => `<div class="favourite${on(Boolean(f.closed), 'closed')}" data-key="favourite-${esc(f.key)}"${f.named ? ` data-menu="favourites:${esc(f.key)}"` : ''}>
-      ${rowMain(state, `favourites:${f.key}`, 'favourite-main', `${act('show-session', f.worktreeId)} data-part="${esc(f.session)}" title="${esc(f.hint)}"`, (title) => `${f.image}${title}${f.project ?? ''}${stateDot(f.state)}`, `<span class="favourite-title">${esc(f.title)}</span>`)}${star(state, f.key, f.title)}
+  const row = (f: Favourite) => `<div class="favourite sortable${on(Boolean(f.closed), 'closed')}"${state.renaming?.row === `favourites:${f.key}` ? '' : ' draggable="true"'} data-item="${esc(f.key)}" data-key="favourite-${esc(f.key)}"${f.named ? ` data-menu="favourites:${esc(f.key)}"` : ''}>
+      ${rowMain(state, `favourites:${f.key}`, 'favourite-main', `${act('show-session', f.worktreeId)} data-part="${esc(f.session)}" ${MOVE_KEYS} title="${esc(f.hint)}"`, (title) => `${f.image}${title}${f.project ?? ''}${stateDot(f.state)}`, `<span class="favourite-title">${esc(f.title)}</span>`)}${star(state, f.key, f.title)}
     </div>`
   return sectionView(state, 'favourites', 'Favourites', () => state.saved.favourites.flatMap((key) => favouriteOf(state, key)).map(row).join('') || '<p class="hint">Star a session or bot to keep it here.</p>')
 }
