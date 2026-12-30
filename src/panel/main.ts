@@ -841,7 +841,8 @@ document.addEventListener('dragstart', (event) => {
   // Selected text in a row drags too, and moves nothing.
   dragged = event.target instanceof Element && event.target.matches('[draggable=true]') ? sortable(event) : null
   if (dragged && event.dataTransfer) {
-    event.dataTransfer.setData('text/plain', dragged.dataset.item ?? '')
+    // Not as text, so nothing outside the panel can take it for something typed.
+    event.dataTransfer.setData('application/x-task-radar-row', dragged.dataset.item ?? '')
     event.dataTransfer.effectAllowed = 'move'
     dragged.classList.add('dragging')
   }

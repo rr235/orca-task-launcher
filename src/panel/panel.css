@@ -413,11 +413,12 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 /* Workflows */
 .workflows { display: flex; flex-direction: column; }
 /* The list scrolls under its title, and leaves most of the panel to the other sections. */
-#foot .section-body { padding-bottom: 0; }
+#foot .section-body { padding: 3px 0 0; }
 #foot .workflows { max-height: 39dvh; }
-.workflows .notice { margin-bottom: 6px; }
-.workflows:has(> .notice:first-child) { padding-top: 6px; }
-.wf-list { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 0 var(--row) 24px; }
+.workflows .notice { margin-bottom: 4px; }
+.workflows:has(> .notice:first-child) { padding-top: 8px; }
+/* The room on top is for the line where a dragged row would land first. */
+.wf-list { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 2px var(--row) 24px; }
 .wf-item { min-width: 0; position: relative; padding: 0 7px; border-radius: 6px; }
 .wf-line { display: flex; align-items: center; gap: 4px; min-height: 31px; }
 .wf-main { flex: 1; align-self: stretch; justify-content: flex-start; gap: 4px; min-width: 0; }
