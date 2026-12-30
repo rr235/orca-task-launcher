@@ -55,12 +55,14 @@ function star(state: State, key: string, name: string): string {
   return `<button class="square star" ${act('favourite', key)} ${pressed(picked)} ${tip(`${picked ? 'Remove' : 'Add'} ${name} ${picked ? 'from' : 'to'} favourites`)}>${icon('star', 13)}</button>`
 }
 
+/** The bot's own open sessions; a fork of one runs in the same workspace and is not among them. */
+const botSessions = (state: State, worktreeId: string): OpenSession[] => (state.saved.sessions ?? []).filter((s) => s.bot && s.worktreeId === worktreeId)
+
 type Favourite = { key: string; /** A session, which can be renamed, and not a bot. */ named?: boolean; worktreeId: string; session: string; image: string; /** The icon of the session's project, after the title. */ project?: string; title: string; hint: string; state: OpenSession['state']; closed?: boolean }
 
 /** What a favourite shows: a session while it is open, or a bot, open or not. */
 function favouriteOf(state: State, key: string): Favourite | [] {
-  const sessions = state.saved.sessions ?? []
-  const s = sessions.find((one) => one.key === key && !one.bot)
+  const s = state.saved.sessions?.find((one) => one.key === key && !one.bot)
   if (s) {
     return { key, named: true, worktreeId: s.worktreeId, session: key, image: sessionImage(s), project: projectImage(state, s), title: s.title, hint: s.otherTabs ? openHint(s) : `Open ${s.title} in ${s.project}`, state: s.state }
   }
@@ -68,7 +70,7 @@ function favouriteOf(state: State, key: string): Favourite | [] {
   if (!bot) {
     return []
   }
-  const own = sessions.filter((one) => one.worktreeId === key)
+  const own = botSessions(state, key)
   // Of several sessions, the one that needs the person comes first, then one at work.
   const main = own.find((one) => one.state === 'waiting') ?? own.find((one) => one.state === 'working') ?? own[0]
   return { key, worktreeId: key, session: main?.key ?? '', image: botImage(state, key), title: bot.name, hint: `Open ${bot.name}`, state: main?.state ?? 'idle', closed: !main }
@@ -124,14 +126,14 @@ const closedBot = (state: State, bot: Bot): string => `<article class="open-sess
 
 /** Every bot in Orca, each with its open sessions. */
 function botList(state: State): string {
-  const { bots, sessions } = state.saved
+  const { bots } = state.saved
   if (!bots) {
     return unknown(state, 'bots')
   }
   if (!bots.length) {
     return '<p class="hint">A bot you add in Orca shows here.</p>'
   }
-  return bots.map((bot) => (sessions ?? []).filter((s) => s.worktreeId === bot.worktreeId).map((s) => sessionRow(state, s)).join('') || closedBot(state, bot)).join('')
+  return bots.map((bot) => botSessions(state, bot.worktreeId).map((s) => sessionRow(state, s)).join('') || closedBot(state, bot)).join('')
 }
 
 const list = (rows: string): string => `<div class="issues" data-key="rows">${rows}</div>`

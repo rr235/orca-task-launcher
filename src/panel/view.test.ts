@@ -90,10 +90,10 @@ test('the Sessions section lists every open session by project, without a GitHub
 
 test('the Bots section lists every bot with its sessions, which the Sessions section leaves out', async () => {
   const inBot = { worktreeId: 'folder:1', workspace: 'Helper', branch: null, project: 'Bots', bot: true }
-  const open = [openSession('a', { ...inBot, title: 'Helper', state: 'working' }), openSession('b', { ...inBot, title: 'Weekly check' }), openSession('c', { title: 'Plan' })]
+  const open = [openSession('a', { ...inBot, title: 'Helper', state: 'working' }), openSession('b', { ...inBot, title: 'Weekly check' }), openSession('c', { title: 'Plan' }), openSession('d', { ...inBot, bot: false, title: 'Fork', state: 'waiting' })]
   const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [{ worktreeId: 'folder:2', name: 'Sweeper', picture: null }, { worktreeId: 'folder:1', name: 'Helper', picture: 'v1' }] }) })
   const bots = () => contentOf(store.state, 'bots')
-  assert.match(words(contentOf(store.state, 'sessions')), /^Plan Web main$/)
+  assert.equal(words(contentOf(store.state, 'sessions')), 'Plan Web main Fork Waiting Bots / Helper', 'a fork of a bot is a session')
   assert.equal(words(bots()), 'Sweeper Helper Working Weekly check Helper')
   assert.match(bots(), /data-action="show-session" data-value="folder:2"/)
   store.update({ botPictures: { 'folder:1': { version: 'v1', src: 'data:image/webp;base64,AA"' } } })
