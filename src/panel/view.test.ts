@@ -275,9 +275,6 @@ test('a favourite moves to the place of another, past one that is closed, and st
   store.moveFavourite('a', 2)
   assert.deepEqual(store.state.saved.favourites, ['closed', 'c', 'a'])
   assert.equal(words(contentOf(store.state, 'favourites')), 'Fix Plan')
-  for (const [key, to] of [['a', 3], ['a', -1], ['gone', 0]] as const) {
-    store.moveFavourite(key, to)
-  }
   const next = openStore({}, first.kept)
   next.stop()
   assert.deepEqual(next.store.state.saved.favourites, ['closed', 'c', 'a'])

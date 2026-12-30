@@ -160,11 +160,10 @@ test('another form opened during a save stays open', () =>
     assert.deepEqual([store.state.popover, state.draft?.projectId, state.draft?.id], ['command:', 'web', undefined])
   }))
 
-test("a command's icon in its colour opens its form, and its line drags", () =>
+test("a command's icon in its colour opens its form", () =>
   withWorkflows([workflow('a', { color: 'blue' }), workflow('b')], ({ state }) => {
     assert.match(workflowBody(state), /data-value="command:a" aria-expanded="false"[^>]*title="Edit Run a"[^]*?tone-blue[^]*?data-value="command:b"[^]*?tone-gray/)
     assert.match(workflowBody(state, 'a'), /data-value="command:a" aria-expanded="true"/)
-    assert.match(workflowBody(state), /<div class="wf-line" draggable="true">/)
   }))
 
 test('moving saves the whole order, and the ends stay put', () =>

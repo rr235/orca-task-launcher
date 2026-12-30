@@ -1,8 +1,7 @@
-// The Commands section as HTML, for what the code calls workflows: the list, and the colours its form picks from.
+// The Commands section as HTML, for what the code calls workflows: the list of commands, each with its steps.
 import type { WorkflowStatus } from '../protocol'
 import { layoutOf } from '../workflows/shared'
-import { TONES, type Tone } from '../tones'
-import { act, empty, esc, expanded, MOVE_KEYS, notice, on, pressed, tip } from './html'
+import { act, empty, esc, expanded, MOVE_KEYS, notice, on, tip } from './html'
 import { icon } from './icons'
 import type { WorkflowState } from './workflow-store'
 
@@ -51,7 +50,3 @@ export function workflowBody(state: WorkflowState, editing: string | null = null
   }
   return `<section class="workflows" data-key="workflows">${problem}<div class="wf-list" data-key="list" role="region" aria-label="Saved commands">${content}</div></section>`
 }
-
-/** The colours as buttons that call `action`; one Tab stop, with the arrow keys inside. */
-export const swatches = (current: Tone = 'gray', action: string): string =>
-  `<div class="wf-palette" role="group" aria-label="Command colour">${TONES.map(([tone, name]) => `<button ${act(action, tone)} ${tip(name)} ${pressed(tone === current)} tabindex="${tone === current ? 0 : -1}"><i class="sw tone-${tone}"></i></button>`).join('')}</div>`

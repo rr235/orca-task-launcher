@@ -8,6 +8,7 @@ import { TEMPLATES_KEY, type BoardFields, type Bot, type Issue, type IssueList, 
 import { feedbackStore, type FeedbackState } from './feedback-store'
 import { noFilters, type FilterKey, type Filters, type GroupKey, type SortKey } from './list'
 import { newSessionStore, type NewSessionState } from './new-session-store'
+import { moved } from './reorder'
 import { starStore, type StarState } from './star'
 import { sameRepo, templateStore } from './template-store'
 import { workflowStore, type WorkflowState } from './workflow-store'
@@ -677,13 +678,10 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
 
   /** Moves a favourite to a place among all of them, the closed ones that do not show included. */
   function moveFavourite(key: string, to: number): void {
-    const favourites = [...saved.favourites]
-    const from = favourites.indexOf(key)
-    if (from < 0 || to < 0 || to >= favourites.length || to === from) {
-      return
+    const favourites = moved(saved.favourites, saved.favourites.indexOf(key), to)
+    if (favourites) {
+      update({ favourites })
     }
-    favourites.splice(to, 0, ...favourites.splice(from, 1))
-    update({ favourites })
   }
 
   function toggleOpen(number: number): void {

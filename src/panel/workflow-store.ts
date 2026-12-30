@@ -4,6 +4,7 @@ import type { OrcaFrameApi } from 'orca/frame'
 import type { WorkflowLayout, WorkflowProject, WorkflowStatus } from '../protocol'
 import type { Tone } from '../tones'
 import { layoutOf, normalUrl } from '../workflows/shared'
+import { moved } from './reorder'
 import type { LocalStore } from './store'
 
 // A workflow with an address is watched by its port, at a slower pace than one whose command just runs and ends.
@@ -287,13 +288,11 @@ export function workflowStore({ orca, local, changed, keepProject, formDone }: W
 
   /** Moves a workflow to a place in the whole list, shown at once and then saved. */
   async function move(id: string, to: number): Promise<void> {
-    const list = [...(state.list ?? [])]
-    const from = list.findIndex((w) => w.id === id)
-    if (from < 0 || to < 0 || to >= list.length || to === from) {
-      return
+    const all = state.list ?? []
+    const list = moved(all, all.findIndex((w) => w.id === id), to)
+    if (list) {
+      await saveShown(list, () => orca.plugin.request('workflows.reorder', { ids: list.map((w) => w.id) }), 'Could not save the order.')
     }
-    list.splice(to, 0, ...list.splice(from, 1))
-    await saveShown(list, () => orca.plugin.request('workflows.reorder', { ids: list.map((w) => w.id) }), 'Could not save the order.')
   }
 
   /** Watches the run states: closely while the commands show, slowly while one runs, not at all otherwise. */
