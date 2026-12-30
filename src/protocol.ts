@@ -82,7 +82,7 @@ export type OpenSession = {
   projectLook?: ProjectLook
   /** The GitHub issue its worktree is linked to. */
   issue: number | null
-  /** Whether it runs in the workspace of one of Orca's bots. */
+  /** Whether it is the own session of one of Orca's bots; a fork of one is a session like any other. */
   bot: boolean
   /** Whether opening it can land on another tab: a chat Orca cannot focus, in a workspace with more tabs open. */
   otherTabs: boolean
