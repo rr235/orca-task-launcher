@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { bodyView, footView, headView, labelTone, popoverView } from './view'
 import { projectLogo } from './project-view'
+import { workflowProjects } from './workflow-form-view'
 import { ISSUES_PER_PAGE, LABELS_FIELD, startKey, type Section, type State } from './store'
 import { API, BOARD, issue, ISSUES, openSession, openStore, ready, SESSION, settle, WEB } from './testing'
 
@@ -199,7 +200,7 @@ test('the issues are those of the project in their dropdown, and the commands th
   assert.match(contentOf(store.state, 'all'), /class="project" [^>]*data-value="project"[^]*?>Web<[^]*?data-value="prompt"[^]*?data-key="controls"/, 'the prompt stands beside the project')
   store.set({ popover: 'project' })
   const list = popoverView(store.state)
-  assert.equal(words(list), 'Web A API')
+  assert.equal(words(list), 'A API Web', 'by name, whatever their order in Orca')
   assert.ok(list.includes(projectLogo({ name: 'Web', ...look })), 'with the icons of Orca')
   store.pickProject(API.id)
   await settle()
@@ -262,6 +263,24 @@ test('favourite sessions show in the order they were added, while they are open'
   const next = openStore({}, first.kept)
   next.stop()
   assert.deepEqual(next.store.state.saved.favourites, ['b'])
+})
+
+test('a favourite moves to the place of another, past one that is closed, and stays there', async () => {
+  const open = [openSession('a', { title: 'Plan' }), openSession('c', { title: 'Fix' })]
+  const first = openStore({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [] }) })
+  await settle()
+  first.stop()
+  const { store } = first
+  store.update({ favourites: ['a', 'closed', 'c'] })
+  assert.equal(contentOf(store.state, 'favourites').match(/draggable="true" data-item=/g)?.length, 2)
+  store.moveFavourite('a', 2)
+  assert.deepEqual(store.state.saved.favourites, ['closed', 'c', 'a'])
+  assert.equal(words(contentOf(store.state, 'favourites')), 'Fix Plan')
+  const next = openStore({}, first.kept)
+  next.stop()
+  assert.deepEqual(next.store.state.saved.favourites, ['closed', 'c', 'a'])
+  store.startRename('favourites:a')
+  assert.equal(contentOf(store.state, 'favourites').match(/draggable="true"/g)?.length, 1, 'the row with the name field does not drag')
 })
 
 test('a session whose workspace has other tabs says so by its icon, in the sessions and the favourites', async () => {
@@ -345,6 +364,23 @@ test('an open row continues its labels where the count was, and the details do n
   assert.equal(row().match(/>a11y</g)?.length, 1)
   store.update({ fields: [] })
   assert.equal(row().match(/>a11y</g)?.length, 1, 'labels off the row show in the details')
+})
+
+test('a new session lists the projects by name', async () => {
+  const project = (name: string) => ({ id: name, name, workspaces: [{ id: `${name}-main`, name: 'main' }] })
+  const store = await opened({ 'session.choices': () => ({ projects: ['Web 10', 'notes', 'Web 2', 'API'].map(project), agents: [{ id: 'claude', name: 'Claude' }], workspaceId: 'notes-main', agent: 'claude' }) })
+  await store.newSession.load()
+  store.newSession.set({ list: 'project' })
+  const list = popoverView({ ...store.state, popover: 'new-session' })
+  assert.deepEqual([...list.matchAll(/data-action="new-pick" data-value="([^"]*)"/g)].map(([, id]) => id), ['API', 'notes', 'Web 2', 'Web 10'])
+})
+
+test('the form of a command lists the projects by name', async () => {
+  const { state } = await opened()
+  const projects = ['Web', 'notes', 'API'].map((name) => ({ id: name, name, path: `/${name}` }))
+  const draft = { name: '', steps: [''], projectId: 'Web', url: '', layout: 'side-by-side' as const, newTab: false }
+  const list = workflowProjects({ ...state, workflows: { ...state.workflows, projects, draft, choosingProject: true } })
+  assert.equal(words(list), 'A API N notes W Web')
 })
 
 test('a new session in a folder without Git offers no branch', async () => {

@@ -27,15 +27,15 @@ import {
   type GroupKey,
   type ListInput
 } from './list'
-import { editingCommand, filtersOf, issueProjects, LABELS_FIELD, AGENT_FIELD, menuRow, pickingColor, startKey, templateOf, themeOf, type FieldTone, type State } from './store'
+import { editingCommand, filtersOf, issueProjects, LABELS_FIELD, AGENT_FIELD, menuRow, startKey, templateOf, themeOf, type FieldTone, type State } from './store'
 import { TONES, type Tone } from '../tones'
 import { newSessionForm, newSessionList } from './new-session-view'
-import { projectLogo, projectOption } from './project-view'
+import { byName, projectLogo, projectOption } from './project-view'
 import { newButton, sectionView } from './section-view'
 import { agentImage, allAgents, botsSection, favouritesSection, sessionsSection } from './session-view'
 import { starView } from './star'
 import { workflowForm, workflowProjects } from './workflow-form-view'
-import { colorPicker, manageButton, workflowBody } from './workflow-view'
+import { workflowBody } from './workflow-view'
 
 // A filter's values drawn before "Show all": a repo can have hundreds of labels.
 const OPTIONS_SHOWN = 40
@@ -305,8 +305,8 @@ export function footView(state: State): string {
   const { workflows } = state
   const running = workflows.list?.some((w) => w.up) ? '<span class="open-state working" title="A command is running"><span class="signal"></span><span class="sr">Running</span></span>' : ''
   const editing = editingCommand(state.popover)
-  const tools = (state.saved.openSections.includes('workflows') ? manageButton(workflows) : '') + newButton('command:', editing === '', 'New command')
-  return sectionView(state, 'workflows', 'Commands', () => workflowBody(workflows, pickingColor(state.popover), editing), running, tools) + bottomRow(state)
+  const tools = newButton('command:', editing === '', 'New command')
+  return sectionView(state, 'workflows', 'Commands', () => workflowBody(workflows, editing), running, tools) + bottomRow(state)
 }
 
 // ---- popovers ----
@@ -376,7 +376,7 @@ function promptEditor(state: State, project: ProjectRef): string {
 }
 
 function projectOptions(state: State): string {
-  return issueProjects(state).map((p) => projectOption('project', p.id, p, p.id === state.project?.id, state.saved.projectPictures[p.id]?.src)).join('') || '<p class="note">No project in Orca has a GitHub repository.</p>'
+  return byName(issueProjects(state)).map((p) => projectOption('project', p.id, p, p.id === state.project?.id, state.saved.projectPictures[p.id]?.src)).join('') || '<p class="note">No project in Orca has a GitHub repository.</p>'
 }
 
 /** What a right-click on a session shows. */
@@ -390,8 +390,6 @@ export function popoverView(state: State): string {
   }
   const { popover, project } = state
   const input = listInput(state)
-  const picking = pickingColor(popover)
-  const picker = picking === null ? null : colorPicker(state.workflows, picking)
   const editing = editingCommand(popover)
   const form = editing === null ? null : workflowForm(state, editing)
   let title = ''
@@ -422,13 +420,10 @@ export function popoverView(state: State): string {
     ;({ title, content, footer } = starView(state.star))
   } else if (form) {
     ;({ title, content, footer } = form)
-  } else if (picker) {
-    title = 'Colour'
-    content = picker
   } else {
     return ''
   }
-  return `<section class="pop ${picker ? 'color' : form ? 'command' : isFeedback(popover) ? `${popover}-form feedback` : popover}-pop" data-key="${esc(popover!)}" role="dialog" aria-label="${title}">
+  return `<section class="pop ${form ? 'command' : isFeedback(popover) ? `${popover}-form feedback` : popover}-pop" data-key="${esc(popover!)}" role="dialog" aria-label="${title}">
     ${popover === 'project' ? '' : `<header><h3>${title}</h3>${clear}<button class="square" ${act('close')} ${tip(`Close ${title.toLowerCase()}`)}>${icon('close', 17)}</button></header>`}
     <div class="contents">${content}</div>${footer}
   </section>${popover === 'new-session' ? newSessionList(state) : form ? workflowProjects(state) : ''}`

@@ -4,7 +4,7 @@ import { held, openStore, settle } from './testing'
 import type { Store } from './store'
 import { draftProblem, type WorkflowState } from './workflow-store'
 import { popoverView } from './view'
-import { colorPicker, manageButton, workflowBody } from './workflow-view'
+import { workflowBody } from './workflow-view'
 
 const workflow = (id: string, change: Partial<WorkflowStatus> = {}): WorkflowStatus => ({ id, name: `Run ${id}`, steps: ['bun run dev'], projectId: 'web', url: null, up: false, terminal: null, ...change })
 const PROJECTS = [{ id: 'web', name: 'Web', path: '/w/web' }, { id: 'docs', name: 'Docs', path: '/w/docs' }, { id: 'far', name: 'Far', path: null }]
@@ -136,9 +136,8 @@ test('each form keeps its own unsaved draft, after the panel reopened too', () =
     await withWorkflows([workflow('a')], async (again) => {
       open(again, '')
       assert.equal(again.state.draft?.name, 'Build')
-      await again.workflows.setColor('a', 'green')
       open(again, 'a')
-      assert.deepEqual([again.state.draft?.name, again.state.draft?.color], ['Other', 'green'])
+      assert.equal(again.state.draft?.name, 'Other')
       again.workflows.close()
       open(again, 'a')
       assert.equal(again.state.draft?.name, 'Run a', 'a cancelled draft is gone')
@@ -161,35 +160,10 @@ test('another form opened during a save stays open', () =>
     assert.deepEqual([store.state.popover, state.draft?.projectId, state.draft?.id], ['command:', 'web', undefined])
   }))
 
-test('a picked colour shows at once and saves only the colour, and a refused one goes back with the reason', () =>
-  withWorkflows([workflow('a', { color: 'blue', url: 'http://localhost:1' }), workflow('b')], async ({ workflows, state, calls, answers }) => {
-    answers['workflow.save'] = () => null
-    const saving = workflows.setColor('a', 'green')
-    assert.equal(state.list?.[0]?.color, 'green')
-    assert.match(workflowBody(state), /wf-symbol[^]*?tone-green[^]*?wf-symbol[^]*?tone-gray/)
-    await saving
-    assert.deepEqual(calls.filter(([name]) => name === 'workflow.save').map(([, input]) => input), [{ id: 'a', name: 'Run a', steps: ['bun run dev'], projectId: 'web', color: 'green' }])
-    assert.equal(state.list?.[0]?.color, 'blue', 'what the worker kept')
-    answers['workflow.save'] = () => Promise.reject(new Error('gone'))
-    await workflows.setColor('a', 'gray')
-    assert.deepEqual([state.list?.[0]?.color, state.error], ['blue', 'Could not save the colour of Run a.'])
-    await workflows.setColor('b', 'gray')
-    assert.equal(calls.filter(([name]) => name === 'workflow.save').length, 2, 'the same colour is not saved again')
-  }))
-
-test('Edit is only in the manage view, which its form leaves open', () =>
-  withWorkflows([workflow('a', { color: 'blue' })], async ({ workflows, state }) => {
-    assert.equal(/command:a/.test(workflowBody(state)), false)
-    assert.match(manageButton(state), /Manage commands/)
-    assert.equal(manageButton({ ...state, list: [] }), '')
-    assert.match(workflowBody(state, 'a'), /data-value="color:a" aria-expanded="true"/)
-    workflows.set({ mode: 'manage' })
-    assert.match(workflowBody(state, null, 'a'), /data-value="command:a" aria-expanded="true"/)
-    workflows.edit('a')
-    workflows.close()
-    assert.equal(state.mode, 'manage')
-    assert.match(colorPicker(state, 'a') ?? '', /data-value="blue"[^>]*aria-pressed="true"/)
-    assert.equal(colorPicker(state, 'gone'), null)
+test("a command's icon in its colour opens its form", () =>
+  withWorkflows([workflow('a', { color: 'blue' }), workflow('b')], ({ state }) => {
+    assert.match(workflowBody(state), /data-value="command:a" aria-expanded="false"[^>]*title="Edit Run a"[^]*?tone-blue[^]*?data-value="command:b"[^]*?tone-gray/)
+    assert.match(workflowBody(state, 'a'), /data-value="command:a" aria-expanded="true"/)
   }))
 
 test('moving saves the whole order, and the ends stay put', () =>

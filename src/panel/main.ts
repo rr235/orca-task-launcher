@@ -3,7 +3,7 @@ import { isFeedback, type FeedbackType } from '../feedback-forms'
 import { noFilters, type FilterKey, type GroupKey, type SortKey } from './list'
 import { morph } from './morph'
 import { NEW_BRANCH, type NewSessionKey } from './new-session-store'
-import { createStore, editingCommand, ISSUES_PER_PAGE, menuRow, pickingColor, type FieldTone, type LocalStore, type Popover, type Section } from './store'
+import { createStore, editingCommand, ISSUES_PER_PAGE, menuRow, type FieldTone, type LocalStore, type Popover, type Section } from './store'
 import type { Surface } from '../protocol'
 import type { Tone } from '../tones'
 import { bodyView, footView, headView, popoverView } from './view'
@@ -273,7 +273,7 @@ function openPopover(name: Exclude<Popover, null>): void {
     workflows.edit(command || null, state.project?.id)
   }
   const text = name === 'prompt' ? pop.querySelector('textarea') : pop.querySelector<HTMLInputElement>('.wf-name-field, [data-feedback="title"]')
-  focus(text ?? pop.querySelector<HTMLElement>('.color-pop [tabindex="0"], .pick-project[aria-pressed="true"]') ?? pop.querySelector('button'))
+  focus(text ?? pop.querySelector<HTMLElement>('.pick-project[aria-pressed="true"]') ?? pop.querySelector('button'))
   text?.setSelectionRange(text.value.length, text.value.length)
 }
 
@@ -328,39 +328,25 @@ function insertVariable(name: string): void {
   }
 }
 
-/** Moves a workflow and slides the rows to their new places. */
-function moveWorkflow(id: string, to: number): void {
-  const rows = () => [...foot.querySelectorAll<HTMLElement>('.wf-item')]
-  const before = new Map(rows().map((row) => [row, row.getBoundingClientRect().top]))
-  void workflows.move(id, to)
+/** Moves a favourite or a command to the place of another row of its list, and slides the rows to their new places. */
+function moveRow(row: HTMLElement, over: HTMLElement): void {
+  const rows = () => [...(row.parentElement?.querySelectorAll<HTMLElement>(':scope > .sortable') ?? [])]
+  const before = new Map(rows().map((one) => [one, one.getBoundingClientRect().top]))
+  const [id, target] = [row.dataset.item ?? '', over.dataset.item ?? '']
+  if (row.matches('.favourite')) {
+    store.moveFavourite(id, state.saved.favourites.indexOf(target))
+  } else {
+    void workflows.move(id, state.workflows.list?.findIndex((w) => w.id === target) ?? -1)
+  }
   if (animates()) {
-    for (const row of rows()) {
-      const shift = (before.get(row) ?? 0) - row.getBoundingClientRect().top
+    for (const one of rows()) {
+      const shift = (before.get(one) ?? 0) - one.getBoundingClientRect().top
       if (shift) {
-        row.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.16,1,.3,1)' })
+        one.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.16,1,.3,1)' })
       }
     }
   }
-  const name = state.workflows.list?.[to]?.name
-  if (name) {
-    announce(`${name} moved to position ${to + 1}.`)
-  }
-}
-
-function stepWorkflow(id: string, by: -1 | 1): void {
-  const from = state.workflows.list?.findIndex((w) => w.id === id) ?? -1
-  moveWorkflow(id, from + by)
-  focus(find(`.wf-handle[data-value="${CSS.escape(id)}"]`))
-}
-
-/** Slides in the manage view, or the list on the way back. */
-function toggleManage(): void {
-  const manage = state.workflows.mode !== 'manage'
-  workflows.set({ mode: manage ? 'manage' : 'list' })
-  if (animates()) {
-    find('.workflows')?.animate([{ opacity: 0.55, transform: `translateX(${manage ? 8 : -8}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.16,1,.3,1)' })
-  }
-  focus(find('[data-action="wf-manage"]'))
+  announce(`${row.querySelector('.favourite-title, .wf-name')?.textContent ?? ''} moved to position ${rows().indexOf(row) + 1}.`)
 }
 
 /** The button the open form was opened with. */
@@ -372,7 +358,7 @@ async function saveWorkflows(request: () => Promise<boolean>, done: string): Pro
   if (saved) {
     announce(done)
     // A deleted command's row is gone.
-    focusIfLost(find(opener) ?? find('[data-action="wf-manage"]'))
+    focusIfLost(find(opener) ?? find('[data-action="popover"][data-value="command:"]'))
   }
   // The section shows the new command, or what went wrong after the form was closed.
   if (editingCommand(state.popover) === null && !state.saved.openSections.includes('workflows')) {
@@ -587,7 +573,6 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
     workflows.set({ error: null })
     void workflows.load()
   },
-  'wf-manage': toggleManage,
   'wf-projects': () => {
     if (state.workflows.choosingProject) {
       closeList()
@@ -605,13 +590,6 @@ const actions: Record<string, (value: string, button: HTMLElement) => void> = {
   'wf-save': () => void saveWorkflows(workflows.save, 'Saved.'),
   'wf-delete': () => void saveWorkflows(workflows.remove, 'Command deleted.'),
   'wf-color': (v) => workflows.editDraft({ color: v as Tone }),
-  'wf-pick-color': (v) => {
-    const id = pickingColor(state.popover)
-    closePopover()
-    if (id !== null) {
-      void workflows.setColor(id, v as Tone)
-    }
-  },
   'wf-step': () => {
     const steps = [...(state.workflows.draft?.steps ?? []), '']
     workflows.editDraft({ steps })
@@ -747,10 +725,6 @@ function escape(target: Element): boolean {
     }
     return searching
   }
-  if (state.workflows.mode === 'manage' && state.saved.openSections.includes('workflows')) {
-    toggleManage()
-    return true
-  }
   // The focused row, else the last open one in view.
   const visible = [...document.querySelectorAll('.issue.expanded, .wf-item.expanded')].filter(inView)
   const row = target.closest('.issue.expanded, .wf-item.expanded') ?? visible.at(-1)
@@ -816,10 +790,7 @@ document.addEventListener('keydown', (event) => {
     next?.scrollIntoView({ block: 'nearest' })
     return
   }
-  if (target.matches('.wf-handle') && (key === 'ArrowUp' || key === 'ArrowDown')) {
-    event.preventDefault()
-    stepWorkflow(target.dataset.value ?? '', key === 'ArrowUp' ? -1 : 1)
-  } else if (key === 'Escape') {
+  if (key === 'Escape') {
     if (escape(target)) {
       event.preventDefault()
     }
@@ -837,25 +808,34 @@ document.addEventListener('keydown', (event) => {
   }
 })
 
-// ---- dragging workflows into order ----
+// ---- dragging favourites and commands into order ----
 
 let dragged: HTMLElement | null = null
-const sortable = (event: DragEvent): HTMLElement | null => (event.target as Element).closest<HTMLElement>('.sortable')
-const clearDrops = (): void => foot.querySelectorAll('.sortable').forEach((row) => row.classList.remove('drop-above', 'drop-below'))
+const sortable = (event: Event): HTMLElement | null => (event.target instanceof Element ? event.target.closest<HTMLElement>('.sortable') : null)
+/** The row under the pointer, when the dragged one can take its place: a favourite never lands among the commands. */
+const dropRow = (event: DragEvent): HTMLElement | null => {
+  const over = sortable(event)
+  return dragged && over?.parentElement === dragged.parentElement ? over : null
+}
+const clearDrops = (): void => document.querySelectorAll('.sortable').forEach((row) => row.classList.remove('drop-above', 'drop-below'))
 
 document.addEventListener('dragstart', (event) => {
-  dragged = sortable(event)
+  // Selected text in a row drags too, and moves nothing.
+  dragged = event.target instanceof Element && event.target.matches('[draggable=true]') ? sortable(event) : null
   if (dragged && event.dataTransfer) {
-    event.dataTransfer.setData('text/plain', dragged.dataset.item ?? '')
+    // Not as text, so nothing outside the panel can take it for something typed.
+    event.dataTransfer.setData('application/x-task-radar-row', dragged.dataset.item ?? '')
     event.dataTransfer.effectAllowed = 'move'
     dragged.classList.add('dragging')
   }
 })
 document.addEventListener('dragover', (event) => {
-  const over = sortable(event)
+  const over = dropRow(event)
+  clearDrops()
   if (dragged && over) {
     event.preventDefault()
-    clearDrops()
+    // A redraw meanwhile takes the class off.
+    dragged.classList.add('dragging')
     if (over !== dragged) {
       over.classList.add(dragged.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING ? 'drop-below' : 'drop-above')
     }
@@ -863,10 +843,9 @@ document.addEventListener('dragover', (event) => {
 })
 document.addEventListener('drop', (event) => {
   event.preventDefault()
-  const over = sortable(event)
-  const to = state.workflows.list?.findIndex((w) => w.id === over?.dataset.item) ?? -1
-  if (dragged?.dataset.item && over !== dragged && to >= 0) {
-    moveWorkflow(dragged.dataset.item, to)
+  const over = dropRow(event)
+  if (dragged && over && over !== dragged) {
+    moveRow(dragged, over)
   }
 })
 document.addEventListener('dragend', () => {

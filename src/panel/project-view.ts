@@ -18,5 +18,8 @@ export function projectLogo({ name, color, icon: own }: Pick<ProjectRef, 'name' 
   return `<span class="logo"${color && color !== NO_COLOR ? ` style="--tone:${esc(color)}"` : ''} aria-hidden="true">${mark}</span>`
 }
 
+/** The projects as a list shows them: by name, from A to Z. */
+export const byName = <P extends { name: string }>(projects: readonly P[]): P[] => [...projects].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+
 export const projectOption = (action: string, id: string, project: Pick<ProjectRef, 'name' | 'color' | 'icon'>, picked: boolean, picture?: string): string =>
   `<button class="pick-project" ${act(action, id)} ${pressed(picked)}>${projectLogo(project, picture)}<span>${esc(project.name)}</span>${picked ? icon('check', 14) : ''}</button>`

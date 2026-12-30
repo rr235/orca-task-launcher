@@ -8,6 +8,7 @@ import { TEMPLATES_KEY, type BoardFields, type Bot, type Issue, type IssueList, 
 import { feedbackStore, type FeedbackState } from './feedback-store'
 import { noFilters, type FilterKey, type Filters, type GroupKey, type SortKey } from './list'
 import { newSessionStore, type NewSessionState } from './new-session-store'
+import { moved } from './reorder'
 import { starStore, type StarState } from './star'
 import { sameRepo, templateStore } from './template-store'
 import { workflowStore, type WorkflowState } from './workflow-store'
@@ -30,12 +31,10 @@ export type FieldTone = Tone | 'auto'
 export type Theme = 'light' | 'dark'
 /** The sections of the panel that open and close, from the top. */
 export type Section = 'favourites' | 'bots' | 'sessions' | 'all' | 'workflows'
-/** `color:` and a command's id is the colour picker of that command, `command:` and its id its form, and `command:` alone the form of a new one. */
-export type Popover = 'project' | 'new-session' | 'prompt' | 'filter' | 'view' | 'star' | FeedbackType | `color:${string}` | `command:${string}` | `session:${string}` | null
+/** `command:` and a command's id is its form, and `command:` alone the form of a new one. */
+export type Popover = 'project' | 'new-session' | 'prompt' | 'filter' | 'view' | 'star' | FeedbackType | `command:${string}` | `session:${string}` | null
 /** The row whose menu is open: the section it is in and the session's key, as `<section>:<key>`. */
 export const menuRow = (popover: Popover): string | null => (popover?.startsWith('session:') ? popover.slice('session:'.length) : null)
-/** The command whose colour picker is open, by id. */
-export const pickingColor = (popover: Popover): string | null => (popover?.startsWith('color:') ? popover.slice('color:'.length) : null)
 /** The command whose form is open, by id, or '' for a new one. */
 export const editingCommand = (popover: Popover): string | null => (popover?.startsWith('command:') ? popover.slice('command:'.length) : null)
 type ReadyIssueList = Extract<IssueList, { kind: 'ready' }>
@@ -65,7 +64,7 @@ export type Saved = {
   botPictures: Pictures
   /** The pictures projects have as their icon in Orca, by project id. */
   projectPictures: Pictures
-  /** The favourite sessions by key and bots by workspace, in the order they were added. One that closed keeps its place, as it can come back. */
+  /** The favourite sessions by key and bots by workspace, in the order they show: as added, or as the person moved them. One that closed keeps its place, as it can come back. */
   favourites: string[]
   /** Each project's own filters, by project id: one project's labels mean nothing in another. */
   filters: Record<string, Filters>
@@ -677,6 +676,14 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     update({ favourites: favourites.includes(key) ? favourites.filter((k) => k !== key) : [...favourites, key] })
   }
 
+  /** Moves a favourite to a place among all of them, the closed ones that do not show included. */
+  function moveFavourite(key: string, to: number): void {
+    const favourites = moved(saved.favourites, saved.favourites.indexOf(key), to)
+    if (favourites) {
+      update({ favourites })
+    }
+  }
+
   function toggleOpen(number: number): void {
     if (!state.open.delete(number)) {
       state.open.add(number)
@@ -719,5 +726,5 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
-  return { state, workflows, newSession, feedback, star, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, toggleOpen, update, set }
+  return { state, workflows, newSession, feedback, star, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, moveFavourite, toggleOpen, update, set }
 }
