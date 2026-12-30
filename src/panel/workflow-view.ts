@@ -1,7 +1,7 @@
 // The Commands section as HTML, for what the code calls workflows: the list of commands, each with its steps.
 import type { WorkflowStatus } from '../protocol'
 import { layoutOf } from '../workflows/shared'
-import { act, empty, esc, expanded, MOVE_KEYS, notice, on, tip } from './html'
+import { act, empty, esc, expanded, notice, on, tip } from './html'
 import { icon } from './icons'
 import type { WorkflowState } from './workflow-store'
 
@@ -22,7 +22,7 @@ function workflowRow(state: WorkflowState, w: WorkflowStatus, editing: string | 
   const side = up && w.url ? `<button class="wf-icon" ${act('open-url', w.url)} ${tip(`Open ${w.url} in the browser`)}>${icon('external', 16)}</button>` : ''
   return `<div class="wf-item sortable${on(open, 'expanded')}" data-key="workflow-${esc(w.id)}" data-item="${esc(w.id)}">
     <div class="wf-line" draggable="true">${symbol(w, editing)}
-      <button class="wf-main" ${act('wf-open', w.id)} ${expanded(open)} ${MOVE_KEYS} title="${esc(`${open ? 'Hide' : 'Show'} steps for ${w.name}`)}">
+      <button class="wf-main" ${act('wf-open', w.id)} ${expanded(open)} title="${esc(`${open ? 'Hide' : 'Show'} steps for ${w.name}`)}">
         <span class="wf-name">${esc(w.name)}</span>${icon('down', 14, 'turn')}
       </button>
       ${side}

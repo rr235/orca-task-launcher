@@ -46,8 +46,7 @@ gh auth refresh -s read:project
 
 Press **New** in the **Commands** bar, then choose a project and the steps to run in order, in its
 main checkout. A running command has buttons to open its URL and stop it. Drag a command to reorder
-it, or press Option/Alt with the up or down arrow. To edit or delete one, hover over it and press the
-pencil in place of its icon.
+it. To edit or delete one, hover over it and press the pencil in place of its icon.
 
 Commands are not tested on Linux or Windows yet.
 

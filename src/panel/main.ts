@@ -349,17 +349,6 @@ function moveRow(row: HTMLElement, over: HTMLElement): void {
   announce(`${row.querySelector('.favourite-title, .wf-name')?.textContent ?? ''} moved to position ${rows().indexOf(row) + 1}.`)
 }
 
-/** Moves a row one place up or down, with focus still on its control. */
-function stepRow(row: HTMLElement, by: -1 | 1): void {
-  const over = by < 0 ? row.previousElementSibling : row.nextElementSibling
-  const focused = document.activeElement as HTMLElement | null
-  if (over?.matches('.sortable')) {
-    moveRow(row, over as HTMLElement)
-    focus(focused)
-    row.scrollIntoView({ block: 'nearest' })
-  }
-}
-
 /** The button the open form was opened with. */
 const formOpener = (): string => `[data-action="popover"][data-value="${CSS.escape(state.popover ?? '')}"]`
 
@@ -777,13 +766,6 @@ document.addEventListener('keydown', (event) => {
   if (key === 'Enter' && inForm && (event.metaKey || event.ctrlKey || target.matches('input'))) {
     event.preventDefault()
     actions['wf-save']!('', target)
-    return
-  }
-  const arrow = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : null
-  const row = target.closest<HTMLElement>('.sortable')
-  if (arrow && row && event.altKey && !event.metaKey && !event.ctrlKey && !target.matches('input')) {
-    event.preventDefault()
-    stepRow(row, arrow)
     return
   }
   if (event.metaKey || event.ctrlKey || event.altKey) {

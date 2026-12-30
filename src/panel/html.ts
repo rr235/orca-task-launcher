@@ -10,8 +10,6 @@ export const act = (action: string, value: string | number = ''): string => `typ
 export const tip = (text: string): string => `title="${esc(text)}" aria-label="${esc(text)}"`
 export const pressed = (on: boolean): string => `aria-pressed="${on}"`
 export const expanded = (on: boolean): string => `aria-expanded="${on}"`
-/** The keys that move the row the control is in, among its list. */
-export const MOVE_KEYS = 'aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"'
 export const on = (condition: unknown, name: string): string => (condition ? ` ${name}` : '')
 export const amount = (n: number | string): string => `<span class="amount">${esc(n)}</span>`
 export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
