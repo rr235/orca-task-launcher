@@ -30,7 +30,7 @@ import {
 import { editingCommand, filtersOf, issueProjects, LABELS_FIELD, AGENT_FIELD, menuRow, startKey, templateOf, themeOf, type FieldTone, type State } from './store'
 import { TONES, type Tone } from '../tones'
 import { newSessionForm, newSessionList } from './new-session-view'
-import { projectLogo, projectOption } from './project-view'
+import { byName, projectLogo, projectOption } from './project-view'
 import { newButton, sectionView } from './section-view'
 import { agentImage, allAgents, botsSection, favouritesSection, sessionsSection } from './session-view'
 import { starView } from './star'
@@ -376,7 +376,7 @@ function promptEditor(state: State, project: ProjectRef): string {
 }
 
 function projectOptions(state: State): string {
-  return issueProjects(state).map((p) => projectOption('project', p.id, p, p.id === state.project?.id, state.saved.projectPictures[p.id]?.src)).join('') || '<p class="note">No project in Orca has a GitHub repository.</p>'
+  return byName(issueProjects(state)).map((p) => projectOption('project', p.id, p, p.id === state.project?.id, state.saved.projectPictures[p.id]?.src)).join('') || '<p class="note">No project in Orca has a GitHub repository.</p>'
 }
 
 /** What a right-click on a session shows. */

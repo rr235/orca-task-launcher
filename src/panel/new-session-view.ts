@@ -3,7 +3,7 @@ import type { Surface } from '../protocol'
 import { act, esc, expanded, pressed, textareaText, tip } from './html'
 import { icon, type IconName } from './icons'
 import { canStart, NEW_BRANCH, type NewSessionKey, type NewSessionState } from './new-session-store'
-import { projectLogo, projectOption } from './project-view'
+import { byName, projectLogo, projectOption } from './project-view'
 import { agentImage } from './session-view'
 import type { State } from './store'
 
@@ -15,7 +15,7 @@ type Choice = { id: string; name: string; image: string; option: (picked: boolea
 function choicesFor(state: State, key: NewSessionKey): Choice[] {
   const { choices, projectId } = state.newSession
   if (key === 'project') {
-    return (choices?.projects ?? []).map((p) => {
+    return byName(choices?.projects ?? []).map((p) => {
       const picture = state.saved.projectPictures[p.id]?.src
       return { id: p.id, name: p.name, image: projectLogo(p, picture), option: (picked) => projectOption('new-pick', p.id, p, picked, picture) }
     })

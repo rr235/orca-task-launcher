@@ -2,7 +2,7 @@
 import { TONES, type Tone } from '../tones'
 import { act, esc, expanded, pressed, textareaText, tip } from './html'
 import { icon, type IconName } from './icons'
-import { projectLogo, projectOption } from './project-view'
+import { byName, projectLogo, projectOption } from './project-view'
 import type { State } from './store'
 import type { Draft } from './workflow-store'
 
@@ -49,6 +49,6 @@ export function workflowProjects({ workflows: { draft, projects, choosingProject
     return ''
   }
   // A project without a checkout here cannot run one; the command's own stays listed so the form tells the truth.
-  const options = projects.filter((p) => p.path || p.id === draft.projectId).map((p) => projectOption('wf-project', p.id, p, p.id === draft.projectId, saved.projectPictures[p.id]?.src))
+  const options = byName(projects.filter((p) => p.path || p.id === draft.projectId)).map((p) => projectOption('wf-project', p.id, p, p.id === draft.projectId, saved.projectPictures[p.id]?.src))
   return `<section class="pop project-pop list-pop" data-key="command-projects" role="dialog" aria-label="Project"><div class="contents">${options.join('') || '<p class="note">No project in Orca has a checkout on this computer.</p>'}</div></section>`
 }
