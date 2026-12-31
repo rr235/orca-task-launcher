@@ -286,6 +286,32 @@ test('a favourite moves to the place of another, past one that is closed, and st
   assert.equal(contentOf(store.state, 'favourites').match(/draggable="true"/g)?.length, 1, 'the row with the name field does not drag')
 })
 
+test('a session moves to the place of another, past a bot and one that closed, and stays there', async () => {
+  const bot = openSession('b', { title: 'Helper', worktreeId: 'folder:1', workspace: 'Helper', bot: true })
+  const open = [openSession('a', { title: 'Plan' }), bot, openSession('c', { title: 'Fix' }), openSession('d', { title: 'Look' })]
+  const answers = { 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [{ worktreeId: 'folder:1', name: 'Helper', picture: null }] }) }
+  const first = openStore(answers)
+  await settle()
+  first.stop()
+  const { store } = first
+  const order = (state: State) => [...contentOf(state, 'sessions').matchAll(/draggable="true" data-item="(\w)"/g)].map((m) => m[1])
+  assert.deepEqual(order(store.state), ['a', 'c', 'd'])
+  assert.doesNotMatch(contentOf(store.state, 'bots'), /draggable|sortable/)
+  store.update({ sessionOrder: ['a', 'closed', 'b', 'c', 'd'] })
+  store.moveSession('a', 'c')
+  assert.deepEqual(order(store.state), ['c', 'a', 'd'])
+  store.moveSession('d', 'c')
+  assert.deepEqual(order(store.state), ['d', 'c', 'a'])
+  assert.deepEqual(store.state.saved.sessionOrder, ['closed', 'b', 'd', 'c', 'a'])
+  // Orca's next answer, in its own order, does not move them back.
+  const next = openStore(answers, first.kept)
+  await settle()
+  next.stop()
+  assert.deepEqual(order(next.store.state), ['d', 'c', 'a'])
+  store.startRename('sessions:a')
+  assert.deepEqual(order(store.state), ['d', 'c'], 'the row with the name field does not drag')
+})
+
 test('a session whose workspace has other tabs says so by its icon, in the sessions and the favourites', async () => {
   const open = [openSession('a', { title: 'Plan', otherTabs: true }), openSession('b', { title: 'Fix' }), openSession('c', { title: 'Look', agent: 'gemini', otherTabs: true })]
   const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [] }) })

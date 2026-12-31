@@ -1,4 +1,4 @@
-// Moving a row to another place in its list, for the favourites and the commands.
+// Moving a row to another place in its list, for the favourites, the sessions and the commands.
 
 /** The list with the item at `from` moved to `to`, or null when that moves nothing. */
 export function moved<T>(list: T[], from: number, to: number): T[] | null {

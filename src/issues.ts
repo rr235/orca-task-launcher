@@ -145,6 +145,9 @@ export const botsOf = (psJson: string): (Omit<Bot, 'picture'> & { folder: string
     .sort((a, b) => place(b) - place(a))
     .map((row) => ({ worktreeId: row.worktreeId as string, name: row.displayName || row.bot || 'Bot', folder: (row.path && (row.hostId ?? 'local') === 'local' && row.path) || null }))
 
+/** A run Orca starts by itself in a bot's workspace, such as to tidy its memory, by the fixed start of its prompt: nothing else in `ps` tells it from the bot's own chat. */
+const isBackgroundRun = (agent: AgentRow): boolean => /^(Tidy-up|Look around): .*\bOrca started this background run\./s.test(agent.prompt ?? '')
+
 /**
  * Every agent session open in Orca, by project name and then as Orca's sidebar orders their workspaces, so
  * the list holds still as agents change state. A workspace that `tabCounts` misses counts its chats and terminals.
@@ -157,8 +160,9 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
       const workspace = row.displayName ?? ''
       const project = row.repo || 'Other'
       const look = looks.get(row.worktreeId as string)
-      const agents = agentSessions(row.agents ?? [], workspace)
-      const forks = new Set((row.agents ?? []).filter((agent) => agent.conversationForked).map((agent) => agent.paneKey))
+      const rows = (row.agents ?? []).filter((agent) => !(row.botHome && isBackgroundRun(agent)))
+      const agents = agentSessions(rows, workspace)
+      const forks = new Set(rows.filter((agent) => agent.conversationForked).map((agent) => agent.paneKey))
       const tabs = tabCounts.get(row.worktreeId as string) ?? agents.filter((agent) => agent.chat).length + (row.liveTerminalCount ?? 0)
       return agents
         .sort((a, b) => a.key.localeCompare(b.key))

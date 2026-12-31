@@ -57,7 +57,7 @@ export type Saved = {
   collapsed: string[]
   /** Every open session as last seen, a bot's too, so the Sessions and Bots sections open on it; null until first known. */
   sessions: OpenSession[] | null
-  /** The keys of the sessions in the order they were first seen. One that closed keeps its place, as all of them go and come back when Orca restarts. */
+  /** The keys of the sessions in the order they show: as first seen, or as the person moved them. One that closed keeps its place, as all of them go and come back when Orca restarts. */
   sessionOrder: string[]
   bots: Bot[] | null
   /** Each bot's picture made small, by workspace, with the version it was made from. */
@@ -301,6 +301,11 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
 
   // The names on their way to Orca, by session: until it has one, its answers still give the old name.
   const names = new Map<string, string>()
+  function inOrder(sessions: OpenSession[]): OpenSession[] {
+    const places = new Map(saved.sessionOrder.map((key, i) => [key, i]))
+    return [...sessions].sort((a, b) => (places.get(a.key) ?? 0) - (places.get(b.key) ?? 0))
+  }
+
   /** Shows the open sessions, new ones last: Orca gives them by project, and does not say when each began. */
   function showSessions({ open: found, bots }: { open: OpenSession[]; bots: Bot[] }): void {
     const added = found.map((s) => s.key).filter((key) => !saved.sessionOrder.includes(key))
@@ -308,12 +313,10 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       const order = [...saved.sessionOrder, ...added]
       const stillOpen = new Set(found.map((s) => s.key))
       let extra = order.length - SESSIONS_REMEMBERED
-      // Only closed ones are forgotten, the oldest first.
+      // Only closed ones are forgotten, from the top.
       saved.sessionOrder = order.filter((key) => stillOpen.has(key) || extra-- <= 0)
     }
-    const places = new Map(saved.sessionOrder.map((key, i) => [key, i]))
-    const sorted = [...found].sort((a, b) => (places.get(a.key) ?? 0) - (places.get(b.key) ?? 0))
-    const open = sorted.map((s) => (names.has(s.key) ? { ...s, title: names.get(s.key) as string } : s))
+    const open = inOrder(found).map((s) => (names.has(s.key) ? { ...s, title: names.get(s.key) as string } : s))
     if (JSON.stringify([open, bots]) !== JSON.stringify([saved.sessions, saved.bots])) {
       update({ sessions: open, bots })
     }
@@ -684,6 +687,15 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
+  /** Moves a session to the place of another. */
+  function moveSession(key: string, target: string): void {
+    const sessionOrder = moved(saved.sessionOrder, saved.sessionOrder.indexOf(key), saved.sessionOrder.indexOf(target))
+    if (sessionOrder) {
+      saved.sessionOrder = sessionOrder
+      update({ sessions: saved.sessions && inOrder(saved.sessions) })
+    }
+  }
+
   function toggleOpen(number: number): void {
     if (!state.open.delete(number)) {
       state.open.add(number)
@@ -726,5 +738,5 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
     }
   }
 
-  return { state, workflows, newSession, feedback, star, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, moveFavourite, toggleOpen, update, set }
+  return { state, workflows, newSession, feedback, star, run, load, retry, check, start, openSession, startRename, saveRename, pickProject, editTemplate, toggleFilter, setFilters, clearSearchAndFilters, showAllOptions, toggleField, setTone, toggleTheme, toggleFavourite, moveFavourite, moveSession, toggleOpen, update, set }
 }
