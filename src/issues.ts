@@ -27,10 +27,14 @@ type AgentRow = {
   taskTitle?: string | null
   displayName?: string | null
   prompt?: string | null
+  /** Orca's own mark on the session: `unread` from when its turn ends or it asks something until the person opens it. */
+  activity?: { unread?: boolean }
 }
 type PsRow = {
   worktreeId?: string
   isActive?: boolean
+  /** Whether the workspace itself is unread, with a session open in it or not. */
+  unread?: boolean
   agents?: AgentRow[]
   /** Its open terminals; a chat is not one. */
   liveTerminalCount?: number
@@ -105,7 +109,7 @@ function agentSessions(agents: AgentRow[], worktree: string): AgentSession[] {
         const waiting = a.state === 'blocked' || a.state === 'waiting'
         const subagents = sessionsUnder(a.paneKey)
         return parent === null || working || waiting
-          ? [{ key: a.paneKey, title: titleOf(a, worktree), agent: a.agentType ?? null, chat: a.paneKey.startsWith(CHAT_PANE), working, ...(waiting ? { waiting } : {}), subagents }]
+          ? [{ key: a.paneKey, title: titleOf(a, worktree), agent: a.agentType ?? null, chat: a.paneKey.startsWith(CHAT_PANE), working, ...(waiting ? { waiting } : {}), ...(a.activity?.unread ? { unread: true as const } : {}), subagents }]
           : subagents
       })
   return sessionsUnder(null)
@@ -143,7 +147,7 @@ export const botsOf = (psJson: string): (Omit<Bot, 'picture'> & { folder: string
   psRows(psJson)
     .filter((row) => row.botHome && row.worktreeId && !row.isArchived)
     .sort((a, b) => place(b) - place(a))
-    .map((row) => ({ worktreeId: row.worktreeId as string, name: row.displayName || row.bot || 'Bot', folder: (row.path && (row.hostId ?? 'local') === 'local' && row.path) || null }))
+    .map((row) => ({ worktreeId: row.worktreeId as string, name: row.displayName || row.bot || 'Bot', folder: (row.path && (row.hostId ?? 'local') === 'local' && row.path) || null, ...(row.unread ? { unread: true as const } : {}) }))
 
 /** A run Orca starts by itself in a bot's workspace, such as to tidy its memory, by the fixed start of its prompt: nothing else in `ps` tells it from the bot's own chat. */
 const isBackgroundRun = (agent: AgentRow): boolean => /^(Tidy-up|Look around): .*\bOrca started this background run\./s.test(agent.prompt ?? '')
@@ -172,6 +176,7 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
           title: agent.title,
           agent: agent.agent,
           state: stateOf(agent),
+          ...(agent.unread ? { unread: true as const } : {}),
           subagents: agent.subagents ?? [],
           workspace,
           branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,

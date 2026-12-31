@@ -316,6 +316,11 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 .open-state.waiting .signal { background: var(--amber); }
 .open-title .open-state { align-self: center; margin-left: 9px; }
 .open-session.closed .open-title, .favourite.closed .favourite-title { color: var(--muted); }
+/* What the person has not opened yet, as Orca marks it. */
+:is(.open-name, .favourite-title).unread, .favourite.closed .favourite-title.unread { font-weight: 640; color: var(--ink); }
+/* How many sessions wait for the person, at the end of the row. */
+.needs { flex: none; align-self: center; margin-left: auto; padding-left: 9px; }
+.needs > :first-child { display: grid; place-items: center; min-width: 20px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: .6875rem; font-weight: 620; line-height: 1; color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, var(--paper)); }
 .open-session > .agent-task { padding: 0 0 5px var(--step); }
 .open-session > .agent-task strong { font-weight: inherit; color: inherit; }
 .open-session > .agent-task .agent-img { margin-top: 3px; }
