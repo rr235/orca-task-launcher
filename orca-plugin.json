@@ -12,7 +12,7 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Task Radar: the bots, open sessions and favourites of the Orca side panel, and the form that edits a saved command"
+    "alt": "Task Radar: the bots, open sessions and favourites of the Orca side panel, the prompt template of a project, and the form that edits a saved command"
   },
   "screenshots": [
     {
@@ -34,6 +34,11 @@
       "path": "assets/screenshot-issues.png",
       "alt": "The Issues section with GitHub issues grouped by status, beside its filters",
       "caption": "Find a GitHub issue and start it in its own branch"
+    },
+    {
+      "path": "assets/screenshot-prompts.png",
+      "alt": "The prompt templates of two projects, side by side, each with its own instructions",
+      "caption": "Give each repo its own starting prompt"
     },
     {
       "path": "assets/screenshot-commands.png",

@@ -14,17 +14,17 @@
       background: #ffffff;
     }
     .stripes { position: absolute; inset: 0; }
-    header { position: absolute; top: 174px; left: 56px; width: 540px; }
+    header { position: absolute; top: 150px; left: 56px; width: 540px; }
     h1 {
       font-size: 160px;
       font-weight: 725;
       letter-spacing: -0.017em;
       white-space: nowrap;
       line-height: .96;
-      margin-bottom: 54px;
+      margin-bottom: 44px;
     }
     .radar { width: .80em; color: #3380d8; margin-left: .015em; vertical-align: -.035em; }
-    ul { list-style: none; padding: 0; margin-left: 6px; display: grid; gap: 22px; }
+    ul { list-style: none; padding: 0; margin-left: 6px; display: grid; gap: 18px; }
     /* Each icon is centred on the first line of its text. */
     li {
       display: flex;
@@ -41,6 +41,7 @@
     .tabs img { display: block; width: 100%; clip-path: inset(0 50% 0 0); }
     .tabs::after { content: ''; position: absolute; inset: 1.5px 0 1.5px 19px; border: 3px solid; border-left: 0; border-radius: 0 7px 7px 0; }
     .star { color: #ddaa49; fill: currentColor; }
+    .prompt { color: #7c5cd6; }
     .terminal { color: #3380d8; }
     .shots { position: absolute; inset: 0 48px 0 auto; display: flex; align-items: center; gap: 28px; }
     .shots > div { display: grid; gap: 28px; }
@@ -84,6 +85,7 @@
       <li><span class="mark tabs"><img src="agents/claude.png" alt=""></span>Minimal view of sessions, with workspace and branch names</li>
       <li><img class="mark bot" src="cover-bot.png" alt="">All your bots in a single glance</li>
       <li><svg class="mark star" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.2 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1L3.2 9.6l6.1-.8Z"/></svg>Favourite your sessions and bots</li>
+      <li><svg class="mark prompt" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H5.5A2.5 2.5 0 0 0 3 6.5V21l5-3.8h10.5a2.5 2.5 0 0 0 2.5-2.5V11"/><path d="m9.5 13.1.8-3.4 7.3-7.3a1.86 1.86 0 0 1 2.63 2.63l-7.3 7.3Z"/></svg>A starting prompt for each repo</li>
       <li><svg class="mark terminal" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="4.3" width="18.4" height="15.4" rx="3"/><path d="m7 9 2.8 3L7 15m5.5 0h4"/></svg>Run saved commands in one click</li>
     </ul>
   </header>
@@ -91,9 +93,10 @@
     <div>
       <img src="cover-bots.png" alt="The Bots section">
       <img src="cover-sessions.png" alt="The Sessions section">
+      <img src="cover-favourites.png" alt="The Favourites section">
     </div>
     <div>
-      <img src="cover-favourites.png" alt="The Favourites section, with the sections under it closed">
+      <img src="cover-prompt.png" alt="The prompt template of a project, over the Issues section">
       <img src="cover-commands.png" alt="The form that edits a command, over the Commands section">
     </div>
   </div>
