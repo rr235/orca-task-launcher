@@ -59,7 +59,7 @@ Task Radar runs code on your machine, so Orca asks you to approve it. It:
 - checks whether you starred this repository when you open the star popup, and stars it as your GitHub account only when you press **Star on GitHub**
 - creates and opens worktrees, and starts, renames and focuses sessions, through Orca
 - runs your saved commands in Orca terminals, and finds their URLs from the terminal output, `lsof` and `ps`
-- reads your projects and their icons, sessions, default agent and bot pictures from Orca
+- reads your projects and their icons, sessions, default agent, bot pictures and the first line of each bot's Soul from Orca
 - counts the open tabs of each workspace, without reading their names or contents
 - downloads project icons that are a GitHub or website picture
 - fills in your template when an agent starts from the Tasks view (not on Windows)

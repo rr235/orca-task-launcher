@@ -293,6 +293,11 @@ kbd { display: grid; place-items: center; width: 16px; height: 17px; font-family
 svg.bot-img { padding: 1px; color: var(--muted); }
 :is(.favourite-main, .open-main) > .bot-img { margin: 0 8.5px 0 .5px; }
 .open-main > .bot-img { margin-top: 1px; }
+/* In the Bots section the picture is as large as in Orca's own list, beside the name and what the bot is for. */
+.bot-row { --step: 41px; }
+.bot-row .bot-img { width: 32px; height: 32px; border-radius: 7px; }
+.bot-row svg.bot-img { padding: 7px; background: var(--well); }
+.bot-row .open-copy { align-self: center; }
 :is(.open-session, .favourite).closed :is(img, svg.agent-img) { opacity: .6; }
 .open-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /* One line: the name shortens, its number and its dot stay. */
@@ -308,6 +313,7 @@ div:is(.favourite-main, .open-main) { display: flex; min-width: 0; }
 :is(.open-title, .favourite-main) > .logo { width: 14px; height: 14px; border-radius: 3.5px; font-size: .5625rem; }
 :is(.open-title, .favourite-main) > .logo { align-self: center; margin-left: 7px; }
 :is(.open-title, .favourite-main) > .logo svg { width: 10px; height: 10px; }
+.open-main .about { color: var(--muted); }
 .open-main .path span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fork { display: inline-flex; flex: none; align-self: center; margin-left: 6px; color: var(--muted); }
 .open-state { flex: none; }

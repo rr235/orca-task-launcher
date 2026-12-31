@@ -78,6 +78,8 @@ export type Saved = {
   pick: { project: ProjectRef; activeId?: string | null } | null
 }
 const SESSIONS_REMEMBERED = 300
+/** The size of the pictures kept: twice the largest one shows at, a bot's, for sharp screens. */
+export const THUMBNAIL_PX = 64
 const SAVED_KEY = 'view'
 const CACHE_KEY = 'issueLists'
 const defaults = (): Saved => ({
@@ -321,7 +323,8 @@ export function createStore({ orca, local, changed, thumbnail }: Deps) {
       update({ sessions: open, bots })
     }
     loadIcons()
-    void loadBotPictures(new Map(bots.flatMap(({ worktreeId, picture }) => (picture ? [[worktreeId, picture] as const] : []))))
+    // With the size, so that one kept at another size is made again.
+    void loadBotPictures(new Map(bots.flatMap(({ worktreeId, picture }) => (picture ? [[worktreeId, `${picture} ${THUMBNAIL_PX}px`] as const] : []))))
   }
 
   /** Keeps small copies of the pictures the worker has, one asked for at a time, as several can be more than Orca lets one answer hold. */
