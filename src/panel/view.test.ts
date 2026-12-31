@@ -100,6 +100,10 @@ test('the Bots section lists every bot with its sessions, which the Sessions sec
   assert.equal(bots().match(/<img class="bot-img" alt="" src="data:image\/webp;base64,AA&quot;">/g)?.length, 2)
   assert.equal(bots().match(/<svg class="icon bot-img"/g)?.length, 1)
   assert.deepEqual(contentOf(store.state, 'sessions').match(/class="(bot|agent)-img"/g), ['class="agent-img"', 'class="bot-img"'], 'the fork has the picture of its bot')
+  // What each bot is for shows under its name, with a session open or not, and only here.
+  store.update({ bots: [{ worktreeId: 'folder:2', name: 'Sweeper', picture: null, description: 'Sweeps <old> branches' }, { worktreeId: 'folder:1', name: 'Helper', picture: 'v1', description: 'Helps out' }] })
+  assert.equal(words(bots()), 'Sweeper Sweeps &lt;old&gt; branches Helper Working Helps out Weekly check Helps out Helper')
+  assert.equal(words(contentOf(store.state, 'sessions')), 'Plan Web main Helper Fork 1 Waiting Bots')
   // A star is the bot's, so it holds with no session open, and shows once for several.
   assert.match(bots(), /data-value="folder:2" aria-pressed="false" title="Add Sweeper to favourites"/)
   store.toggleFavourite('folder:2')

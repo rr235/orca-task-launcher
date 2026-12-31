@@ -50,7 +50,7 @@ export type AgentSession = {
   chat: boolean
   working: boolean
   waiting?: boolean
-  /** Whether it finished or asked something the person has not opened yet. */
+  /** Whether it finished or asked something the person has not opened yet; never while it works. */
   unread?: true
   /** Missing in lists cached before subagents were tracked. */
   subagents?: AgentSession[]
@@ -74,7 +74,7 @@ export type OpenSession = {
   title: string
   agent: string | null
   state: 'working' | 'waiting' | 'idle'
-  /** Whether it finished or asked something the person has not opened yet. */
+  /** Whether it finished or asked something the person has not opened yet; never while it works. */
   unread?: true
   /** The sessions it started that still work or wait for the person. */
   subagents: AgentSession[]
@@ -112,6 +112,8 @@ export type Bot = {
   name: string
   /** Changes when its picture does; null for a bot without one. */
   picture: string | null
+  /** The first line of its Soul, null without one. Missing in older caches. */
+  description?: string | null
   /** Whether its workspace is unread in Orca, which holds with no session open. */
   unread?: true
 }

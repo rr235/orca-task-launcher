@@ -23,7 +23,7 @@ import {
   shareInFlight,
   type Pages
 } from './issues'
-import { pictureVersion, readPicture } from './bot-pictures'
+import { pictureVersion, readDescription, readPicture } from './bot-pictures'
 import { run } from './cli'
 import { feedbackAbout, sendFeedback } from './feedback'
 import { focusTerminal, renameSession } from './focus'
@@ -176,7 +176,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     const shown = input.projectId ?? project?.id
     const found = botsOf(psJson)
     botFolders = new Map(found.map((bot) => [bot.worktreeId, bot.folder]))
-    const bots = await Promise.all(found.map(async ({ folder, ...bot }) => ({ ...bot, picture: await pictureVersion(folder) })))
+    const bots = await Promise.all(found.map(async ({ folder, ...bot }) => {
+      const [picture, description] = await Promise.all([pictureVersion(folder), readDescription(folder)])
+      return { ...bot, picture, description }
+    }))
     const looks = looksByWorktree(listJson, await projectLooks(log))
     return { project, sessions: shown ? sessionsFor(shown, listJson, psJson) : {}, open: openSessions(psJson, tabCounts, looks), bots }
   })

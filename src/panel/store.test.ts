@@ -353,14 +353,14 @@ test('a bot shows its own picture, asked for once per version and kept for the n
   }
   try {
     await look('v1')
-    assert.deepEqual(store.state.saved.botPictures, { 'folder:1': { version: 'v1', src: 'small url-1' } })
+    assert.deepEqual(store.state.saved.botPictures, { 'folder:1': { version: 'v1 64px', src: 'small url-1' } })
     assert.equal(asked(), 1)
     // One that cannot be read leaves the last one, and is not asked for on every check.
     answers['bot.picture'] = () => Promise.reject(new Error('gone'))
     await look('v2')
     await look('v2')
     assert.equal(asked(), 2)
-    assert.equal(store.state.saved.botPictures['folder:1']?.version, 'v1')
+    assert.equal(store.state.saved.botPictures['folder:1']?.version, 'v1 64px')
     answers['bot.picture'] = () => 'url-3'
     await look('v3')
     assert.equal(store.state.saved.botPictures['folder:1']?.src, 'small url-3')
