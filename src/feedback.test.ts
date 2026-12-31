@@ -8,7 +8,7 @@ import { feedbackAbout, sendFeedback } from './feedback'
 import { FEEDBACK_FORMS, feedbackBody, feedbackFormUrl, feedbackProblem, type FeedbackType } from './feedback-forms'
 
 const TYPES: FeedbackType[] = ['bug', 'feature']
-const LABELS = { bug: 'bug', feature: 'feature request' }
+const LABELS = { bug: 'bug', feature: 'feature' }
 const file = (path: string) => readFileSync(new globalThis.URL(`../.github/${path}`, import.meta.url), 'utf8')
 const BUG = { title: '  Start does nothing ', version: '1.2.3', 'orca-version': '1.4.323', os: 'macOS 27.0.1', steps: '@octocat\n$(id)', expected: 'It starts', actual: 'It does not' }
 
