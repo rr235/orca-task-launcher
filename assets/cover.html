@@ -14,7 +14,7 @@
       background: #ffffff;
     }
     .stripes { position: absolute; inset: 0; }
-    header { position: absolute; top: 287px; left: 560px; }
+    header { position: absolute; top: 174px; left: 56px; width: 540px; }
     h1 {
       font-size: 160px;
       font-weight: 725;
@@ -23,28 +23,35 @@
       line-height: .96;
     }
     .radar { width: .80em; color: #3380d8; margin-left: .015em; vertical-align: -.035em; }
-    p {
-      font-size: 43px;
-      font-weight: 420;
-      line-height: 1.18;
-      margin: 45px 0 0 8px;
-      color: #191919;
+    ul { list-style: none; padding: 0; margin: 54px 0 0 6px; display: grid; gap: 22px; }
+    /* Each icon is centred on the first line of its text. */
+    li {
+      display: flex;
+      gap: 20px;
+      font-size: 29px;
+      font-weight: 440;
+      line-height: 38px;
     }
-    figure {
-      top: 105px;
-      position: absolute;
-      width: 386px;
-      border-radius: 10px;
-      overflow: hidden;
+    .mark { flex: none; display: block; width: 38px; height: 38px; }
+    .bot { border-radius: 9px; }
+    /* The mark of a session whose workspace has more tabs, as the panel draws it. */
+    .tabs { position: relative; color: #d97757; }
+    .tabs img { display: block; width: 100%; clip-path: inset(0 50% 0 0); }
+    .tabs::after { content: ''; position: absolute; inset: 1.5px 0 1.5px 19px; border: 3px solid; border-left: 0; border-radius: 0 7px 7px 0; }
+    .star { color: #ddaa49; fill: currentColor; }
+    .terminal { color: #3380d8; }
+    .shots { position: absolute; inset: 0 48px 0 auto; display: flex; align-items: center; gap: 28px; }
+    .shots > div { display: grid; gap: 28px; }
+    .shots img {
+      display: block;
+      width: 444px;
+      border-radius: 11px;
       box-shadow:
         0 0 0 1px rgb(22 26 40 / 15%),
         0 4px 10px rgb(25 24 31 / 16%),
         0 16px 32px -4px rgb(26 26 30 / 24%),
-        0 40px 80px -8px rgb(26 26 30 / 38%);
+        0 32px 64px -8px rgb(26 26 30 / 34%);
     }
-    img { display: block; width: 100%; }
-    .issues { left: 56px; }
-    .sessions { right: 56px; }
   </style>
 </head>
 <body>
@@ -71,13 +78,22 @@
       </svg><br>
       Radar
     </h1>
-    <p>Your sessions at a glance.</p>
+    <ul>
+      <li><span class="mark tabs"><img src="agents/claude.png" alt=""></span>Minimal view of sessions, with workspace and branch names</li>
+      <li><img class="mark bot" src="cover-bot.png" alt="">All your bots in a single glance</li>
+      <li><svg class="mark star" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.2 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1L3.2 9.6l6.1-.8Z"/></svg>Favourite your sessions and bots</li>
+      <li><svg class="mark terminal" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="4.3" width="18.4" height="15.4" rx="3"/><path d="m7 9 2.8 3L7 15m5.5 0h4"/></svg>Run saved commands in one click</li>
+    </ul>
   </header>
-  <figure class="issues">
-    <img src="panel-light.png" alt="Open GitHub issues in the light theme">
-  </figure>
-  <figure class="sessions">
-    <img src="panel-dark.png" alt="Favourites, sessions and commands in the dark theme">
-  </figure>
+  <div class="shots">
+    <div>
+      <img src="cover-bots.png" alt="The Bots section">
+      <img src="cover-sessions.png" alt="The Sessions section">
+    </div>
+    <div>
+      <img src="cover-favourites.png" alt="The Favourites section, with the sections under it closed">
+      <img src="cover-commands.png" alt="The form that edits a command, over the Commands section">
+    </div>
+  </div>
 </body>
 </html>

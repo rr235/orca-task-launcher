@@ -12,7 +12,7 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Task Radar: the Orca side panel in a dark and a light theme, with favourites, open sessions, saved commands and open GitHub issues"
+    "alt": "Task Radar: the bots, open sessions and favourites of the Orca side panel, and the form that edits a saved command"
   },
   "engines": {
     "orca": ">=1.4.274"
