@@ -22,6 +22,8 @@ type AgentRow = {
   state?: string | null
   hasLivePty?: boolean
   conversationName?: string | null
+  /** Set on a session forked from another, which keeps that one's name. */
+  conversationForked?: boolean
   taskTitle?: string | null
   displayName?: string | null
   prompt?: string | null
@@ -156,6 +158,7 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
       const project = row.repo || 'Other'
       const look = looks.get(row.worktreeId as string)
       const agents = agentSessions(row.agents ?? [], workspace)
+      const forks = new Set((row.agents ?? []).filter((agent) => agent.conversationForked).map((agent) => agent.paneKey))
       const tabs = tabCounts.get(row.worktreeId as string) ?? agents.filter((agent) => agent.chat).length + (row.liveTerminalCount ?? 0)
       return agents
         .sort((a, b) => a.key.localeCompare(b.key))
@@ -171,7 +174,8 @@ export function openSessions(psJson: string, tabCounts: ReadonlyMap<string, numb
           project,
           ...(look ? { projectLook: look } : {}),
           issue: row.linkedIssue ?? null,
-          bot: Boolean(row.botHome),
+          bot: Boolean(row.botHome) && !forks.has(agent.key),
+          ...(forks.has(agent.key) ? { forked: true as const } : {}),
           otherTabs: agent.chat && tabs > 1
         }))
     })
