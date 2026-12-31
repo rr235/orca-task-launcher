@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "task-launcher",
   "name": "Task Radar",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "See every agent session and bot in Orca in one side panel. Start GitHub issues in their own branch and worktree with your own prompts, open new sessions, and run saved commands with one click.",
   "author": {
     "name": "rr235",
