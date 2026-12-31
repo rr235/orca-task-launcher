@@ -2,7 +2,7 @@
 
 Your sessions, bots, GitHub issues and saved commands in one panel of Orca's sidebar.
 
-![The bots, sessions, favourites and saved commands of Task Radar](assets/cover.png)
+![The bots, sessions, favourites, prompt templates and saved commands of Task Radar](assets/cover.png)
 
 ## Features
 
