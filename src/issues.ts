@@ -143,7 +143,7 @@ export function sessionsFor(projectId: string, listJson: string, psJson: string)
 const place = (row: PsRow): number => row.manualOrder ?? row.sortOrder ?? 0
 
 /** Orca's bots as its sidebar orders them, with an open session or without, and their folders on this computer. */
-export const botsOf = (psJson: string): (Omit<Bot, 'picture'> & { folder: string | null })[] =>
+export const botsOf = (psJson: string): (Omit<Bot, 'picture' | 'description'> & { folder: string | null })[] =>
   psRows(psJson)
     .filter((row) => row.botHome && row.worktreeId && !row.isArchived)
     .sort((a, b) => place(b) - place(a))

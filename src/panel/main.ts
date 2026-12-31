@@ -3,7 +3,7 @@ import { isFeedback, type FeedbackType } from '../feedback-forms'
 import { noFilters, type FilterKey, type GroupKey, type SortKey } from './list'
 import { morph } from './morph'
 import { NEW_BRANCH, type NewSessionKey } from './new-session-store'
-import { createStore, editingCommand, ISSUES_PER_PAGE, menuRow, type FieldTone, type LocalStore, type Popover, type Section } from './store'
+import { createStore, editingCommand, ISSUES_PER_PAGE, menuRow, type FieldTone, type LocalStore, THUMBNAIL_PX, type Popover, type Section } from './store'
 import type { Surface } from '../protocol'
 import type { Tone } from '../tones'
 import { bodyView, footView, headView, popoverView } from './view'
@@ -42,8 +42,6 @@ const local: LocalStore = {
   }
 }
 
-// Twice the largest size one shows at, for sharp screens.
-const THUMBNAIL_PX = 52
 /** The middle square of the picture, small enough to keep between openings. */
 async function thumbnail(url: string): Promise<string> {
   const image = new Image()

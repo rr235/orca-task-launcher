@@ -112,6 +112,8 @@ export type Bot = {
   name: string
   /** Changes when its picture does; null for a bot without one. */
   picture: string | null
+  /** The first line of its Soul, null without one. Missing in older caches. */
+  description?: string | null
   /** Whether its workspace is unread in Orca, which holds with no session open. */
   unread?: true
 }

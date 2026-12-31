@@ -96,18 +96,21 @@ export function favouritesSection(state: State): string {
   return sectionView(state, 'favourites', 'Favourites', () => state.saved.favourites.flatMap((key) => favouriteOf(state, key)).map(row).join('') || '<p class="hint">Star a session or bot to keep it here.</p>')
 }
 
+/** What a bot is for, under its name. */
+const aboutBot = (bot: Bot | undefined): string => (bot?.description ? `<span class="path about"><span>${esc(bot.description)}</span></span>` : '')
+
 /** A session's row, which drags to its place as a favourite does. A bot's own does not: the bots show in Orca's order. */
-function sessionRow(state: State, s: OpenSession): string {
+function sessionRow(state: State, s: OpenSession, bot?: Bot): string {
   const open = (key: string) => `${act('show-session', s.worktreeId)} data-part="${esc(key)}"`
   const workspace = s.workspace === s.title ? '' : s.workspace
   // A branch says which workspace of the project it is; a folder without one goes by its own name.
   const home = s.bot ? workspace : s.branch || !workspace || workspace === s.project ? s.project : `${s.project} / ${workspace}`
   const line = (glyph: 'folder' | 'branch', text: string | null) => (text ? `<span class="path">${icon(glyph, 12)}<span>${esc(text)}</span></span>` : '')
   const drag = s.bot || state.renaming?.row === `sessions:${s.key}` ? '' : ' draggable="true"'
-  return `<article class="open-session${on(!s.bot, 'sortable')}"${drag} data-item="${esc(s.key)}" data-key="open-session-${esc(s.key)}">
+  return `<article class="open-session${on(!s.bot, 'sortable')}${on(s.bot, 'bot-row')}"${drag} data-item="${esc(s.key)}" data-key="open-session-${esc(s.key)}">
     <div class="open-line"${s.bot ? '' : ` data-menu="sessions:${esc(s.key)}"`}>${rowMain(state, `sessions:${s.key}`, 'open-main', `${open(s.key)} title="${esc(openHint(s))}"`, (title) => `
       ${sessionImage(state, s)}
-      <span class="open-copy"><span class="open-title">${title}${forkMark(s)}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${s.bot ? '' : projectImage(state, s)}${statusMarks(s.state, needsOf(s))}</span>${line('folder', home)}${line('branch', s.branch)}</span>
+      <span class="open-copy"><span class="open-title">${title}${forkMark(s)}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${s.bot ? '' : projectImage(state, s)}${statusMarks(s.state, needsOf(s))}</span>${aboutBot(bot)}${line('folder', home)}${line('branch', s.branch)}</span>
     `, nameView('open-name', s.title, s.unread))}${s.bot ? star(state, s.worktreeId, s.workspace) : star(state, s.key, s.title)}</div>
     ${allAgents(s.subagents)
       .map(({ agent, depth }) => `<button class="agent-task" ${open(agent.key)} title="${esc(`Open ${agent.title}`)}" style="margin-left:${Math.min(depth, 4) * 22}px">${agentImage(agent.agent, 11)}<span><strong>${esc(agentLabel(agent.agent ?? 'agent'))}</strong> ${esc(agent.title)}</span>${stateOf(agent) === 'waiting' ? stateDot('waiting') : '<span class="signal live" role="img" aria-label="Working"></span>'}</button>`)
@@ -131,10 +134,10 @@ function sessionList(state: State): string {
 }
 
 /** A bot without an open session: a press shows its workspace. */
-const closedBot = (state: State, bot: Bot): string => `<article class="open-session closed" data-key="bot-${esc(bot.worktreeId)}">
+const closedBot = (state: State, bot: Bot): string => `<article class="open-session bot-row closed" data-key="bot-${esc(bot.worktreeId)}">
     <div class="open-line"><button class="open-main" ${act('show-session', bot.worktreeId)} title="${esc(`Open ${bot.name}, which has no open session`)}">
       ${botImage(state, bot.worktreeId)}
-      <span class="open-copy"><span class="open-title">${nameView('open-name', bot.name, bot.unread)}</span></span>
+      <span class="open-copy"><span class="open-title">${nameView('open-name', bot.name, bot.unread)}</span>${aboutBot(bot)}</span>
     </button>${star(state, bot.worktreeId, bot.name)}</div>
   </article>`
 
@@ -147,7 +150,7 @@ function botList(state: State): string {
   if (!bots.length) {
     return '<p class="hint">A bot you add in Orca shows here.</p>'
   }
-  return bots.map((bot) => botSessions(state, bot.worktreeId).map((s) => sessionRow(state, s)).join('') || closedBot(state, bot)).join('')
+  return bots.map((bot) => botSessions(state, bot.worktreeId).map((s) => sessionRow(state, s, bot)).join('') || closedBot(state, bot)).join('')
 }
 
 const list = (rows: string): string => `<div class="issues" data-key="rows">${rows}</div>`
