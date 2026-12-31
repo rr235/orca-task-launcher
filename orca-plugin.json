@@ -12,8 +12,35 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Task Radar: the Orca side panel in a dark and a light theme, with favourites, open sessions, saved commands and open GitHub issues"
+    "alt": "Task Radar: the bots, open sessions and favourites of the Orca side panel, and the form that edits a saved command"
   },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-sessions.png",
+      "alt": "The Sessions section: five sessions, each with its project and branch",
+      "caption": "Every session with its workspace and branch"
+    },
+    {
+      "path": "assets/screenshot-bots.png",
+      "alt": "The Bots section in the dark and the light theme, side by side: seven bots, one of them working",
+      "caption": "All your bots at a glance"
+    },
+    {
+      "path": "assets/screenshot-favourites.png",
+      "alt": "The Favourites section in the dark and the light theme, side by side: bots and sessions, above the closed Bots, Sessions and Issues sections",
+      "caption": "Keep the bots and sessions you use most on top"
+    },
+    {
+      "path": "assets/screenshot-issues.png",
+      "alt": "The Issues section with GitHub issues grouped by status, beside its filters",
+      "caption": "Find a GitHub issue and start it in its own branch"
+    },
+    {
+      "path": "assets/screenshot-commands.png",
+      "alt": "The Commands section: saved commands, one running and one open to show its steps",
+      "caption": "Run saved commands with one click"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.274"
   },
