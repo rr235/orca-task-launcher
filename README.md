@@ -8,7 +8,7 @@ Your sessions, bots, GitHub issues and saved commands in one panel of Orca's sid
 
 - **Issues:** browse, search and filter a project's open GitHub issues, and start one in its own branch and worktree with one click.
 - **Prompt templates:** save the prompt your agent starts with, for each project. It also fills in when you start an issue from Orca's Tasks view.
-- **Sessions and Bots:** see every agent session open in Orca, and your Orca bots. Press one to open it, right-click a session to rename it, or press **New** to start one in any project.
+- **Sessions and Bots:** see every agent session open in Orca, and your Orca bots. Press one to open it, right-click a session to rename it, drag it to reorder, or press **New** to start one in any project.
 - **Favourites:** star a session or a bot to keep it at the top, and drag to reorder.
 - **Commands:** save what you often run in a project, and run it with one click.
 - **Feedback:** report a bug or request a feature without leaving Orca, with the rocket and bug buttons at the bottom of the panel.

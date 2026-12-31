@@ -88,13 +88,15 @@ export function favouritesSection(state: State): string {
   return sectionView(state, 'favourites', 'Favourites', () => state.saved.favourites.flatMap((key) => favouriteOf(state, key)).map(row).join('') || '<p class="hint">Star a session or bot to keep it here.</p>')
 }
 
+/** A session's row, which drags to its place as a favourite does. A bot's own does not: the bots show in Orca's order. */
 function sessionRow(state: State, s: OpenSession): string {
   const open = (key: string) => `${act('show-session', s.worktreeId)} data-part="${esc(key)}"`
   const workspace = s.workspace === s.title ? '' : s.workspace
   // A branch says which workspace of the project it is; a folder without one goes by its own name.
   const home = s.bot ? workspace : s.branch || !workspace || workspace === s.project ? s.project : `${s.project} / ${workspace}`
   const line = (glyph: 'folder' | 'branch', text: string | null) => (text ? `<span class="path">${icon(glyph, 12)}<span>${esc(text)}</span></span>` : '')
-  return `<article class="open-session" data-key="open-session-${esc(s.key)}">
+  const drag = s.bot || state.renaming?.row === `sessions:${s.key}` ? '' : ' draggable="true"'
+  return `<article class="open-session${on(!s.bot, 'sortable')}"${drag} data-item="${esc(s.key)}" data-key="open-session-${esc(s.key)}">
     <div class="open-line"${s.bot ? '' : ` data-menu="sessions:${esc(s.key)}"`}>${rowMain(state, `sessions:${s.key}`, 'open-main', `${open(s.key)} title="${esc(openHint(s))}"`, (title) => `
       ${sessionImage(state, s)}
       <span class="open-copy"><span class="open-title">${title}${forkMark(s)}${s.issue ? ` <span class="issue-id">#${s.issue}</span>` : ''}${s.bot ? '' : projectImage(state, s)}${stateDot(s.state)}</span>${line('folder', home)}${line('branch', s.branch)}</span>

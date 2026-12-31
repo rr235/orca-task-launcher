@@ -328,13 +328,15 @@ function insertVariable(name: string): void {
   }
 }
 
-/** Moves a favourite or a command to the place of another row of its list, and slides the rows to their new places. */
+/** Moves a favourite, a session or a command to the place of another row of its list, and slides the rows to their new places. */
 function moveRow(row: HTMLElement, over: HTMLElement): void {
   const rows = () => [...(row.parentElement?.querySelectorAll<HTMLElement>(':scope > .sortable') ?? [])]
   const before = new Map(rows().map((one) => [one, one.getBoundingClientRect().top]))
   const [id, target] = [row.dataset.item ?? '', over.dataset.item ?? '']
   if (row.matches('.favourite')) {
     store.moveFavourite(id, state.saved.favourites.indexOf(target))
+  } else if (row.matches('.open-session')) {
+    store.moveSession(id, target)
   } else {
     void workflows.move(id, state.workflows.list?.findIndex((w) => w.id === target) ?? -1)
   }
@@ -346,7 +348,7 @@ function moveRow(row: HTMLElement, over: HTMLElement): void {
       }
     }
   }
-  announce(`${row.querySelector('.favourite-title, .wf-name')?.textContent ?? ''} moved to position ${rows().indexOf(row) + 1}.`)
+  announce(`${row.querySelector('.favourite-title, .open-name, .wf-name')?.textContent ?? ''} moved to position ${rows().indexOf(row) + 1}.`)
 }
 
 /** The button the open form was opened with. */
@@ -808,7 +810,7 @@ document.addEventListener('keydown', (event) => {
   }
 })
 
-// ---- dragging favourites and commands into order ----
+// ---- dragging favourites, sessions and commands into order ----
 
 let dragged: HTMLElement | null = null
 const sortable = (event: Event): HTMLElement | null => (event.target instanceof Element ? event.target.closest<HTMLElement>('.sortable') : null)
