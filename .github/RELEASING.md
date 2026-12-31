@@ -25,7 +25,7 @@ Merging to `main` ships nothing. The community catalog picks up new `vX.Y.Z` tag
 ## Release notes
 
 - Start with `## Task Radar X.Y.Z` and one sentence on what changed for users.
-- Add a bullet per user-visible change.
+- Add a bullet per user-visible change. Chore commits are not included.
 - End with "No new plugin capabilities. Updates install without re-approval." or name each capability added.
 
 The catalog pins each tag. Never move or reuse a tag: the workflow skips a version that already has one, so a mistake ships as the next patch release.
