@@ -79,7 +79,7 @@ test('the Sessions section lists every open session by project, without a GitHub
   ]
   const store = await opened({ 'project.active': () => ({ project: null, sessions: {}, open, bots: [] }) })
   const text = () => words(contentOf(store.state, 'sessions'))
-  assert.match(text(), /^Tidy the notes Waiting Notes \/ Vault Fix the picker #2 Working Web fix\/picker Claude Review Plan Web main$/)
+  assert.match(text(), /^Tidy the notes 1 Waiting Notes \/ Vault Fix the picker #2 Working Web fix\/picker Claude Review Plan Web main$/)
   assert.match(contentOf(store.state, 'sessions'), /data-action="show-session" data-value="web::\/w\/main" data-part="sub"/)
   store.pickProject(API.id)
   assert.match(text(), /^Tidy the notes .* Fix the picker .* Plan /, 'whichever project the issues are of')
@@ -93,7 +93,7 @@ test('the Bots section lists every bot with its sessions, which the Sessions sec
   const open = [openSession('a', { ...inBot, title: 'Helper', state: 'working' }), openSession('b', { ...inBot, title: 'Weekly check' }), openSession('c', { title: 'Plan' }), openSession('d', { ...inBot, bot: false, forked: true, title: 'Helper', state: 'waiting' })]
   const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots: [{ worktreeId: 'folder:2', name: 'Sweeper', picture: null }, { worktreeId: 'folder:1', name: 'Helper', picture: 'v1' }] }) })
   const bots = () => contentOf(store.state, 'bots')
-  assert.equal(words(contentOf(store.state, 'sessions')), 'Plan Web main Helper Fork Waiting Bots', 'a fork of a bot is a session, marked as one')
+  assert.equal(words(contentOf(store.state, 'sessions')), 'Plan Web main Helper Fork 1 Waiting Bots', 'a fork of a bot is a session, marked as one')
   assert.equal(words(bots()), 'Sweeper Helper Working Weekly check Helper')
   assert.match(bots(), /data-action="show-session" data-value="folder:2"/)
   store.update({ botPictures: { 'folder:1': { version: 'v1', src: 'data:image/webp;base64,AA"' } } })
@@ -107,13 +107,38 @@ test('the Bots section lists every bot with its sessions, which the Sessions sec
   assert.equal(words(contentOf(store.state, 'favourites')), 'Sweeper Helper Working')
   assert.match(contentOf(store.state, 'favourites'), /data-value="folder:1" data-part="a"/)
   store.toggleFavourite('d')
-  assert.equal(words(contentOf(store.state, 'favourites')), 'Sweeper Helper Working Helper Fork Waiting')
+  assert.equal(words(contentOf(store.state, 'favourites')), 'Sweeper Helper Working Helper Fork 1 Waiting')
   store.update({ sessions: open.slice(0, 2) })
   assert.match(words(contentOf(store.state, 'sessions')), /No open sessions/)
   store.update({ bots: [] })
   assert.match(words(bots()), /A bot you add in Orca/)
   store.update({ bots: null })
   assert.match(words(bots()), /Loading bots/)
+})
+
+test('a session the person has not opened is bold, and one that needs them has a count', async () => {
+  const inBot = { worktreeId: 'folder:1', workspace: 'Helper', branch: null, project: 'Bots', bot: true }
+  const asks = { key: 'sub', title: 'Review', agent: 'codex', chat: false, working: false, waiting: true }
+  const open = [
+    openSession('a', { title: 'Read' }),
+    openSession('b', { title: 'Finished', unread: true }),
+    openSession('c', { title: 'Asks', unread: true, state: 'waiting', subagents: [asks] }),
+    openSession('d', { title: 'Delegates', state: 'working', subagents: [asks] }),
+    openSession('e', { ...inBot, title: 'Helper', unread: true, state: 'waiting' }),
+    openSession('f', { ...inBot, title: 'Weekly check', state: 'waiting' })
+  ]
+  const bots = [{ worktreeId: 'folder:1', name: 'Helper', picture: null }, { worktreeId: 'folder:2', name: 'Sweeper', picture: null, unread: true as const }]
+  const store = await opened({ 'project.active': () => ({ project: WEB, sessions: {}, open, bots }) })
+  const names = (html: string) => [...html.matchAll(/<span class="(?:open-name|favourite-title) unread">([^<]*)/g)].map((m) => m[1])
+  const counts = (html: string) => [...html.matchAll(/<span class="needs"[^>]*><span>(\d+)/g)].map((m) => m[1])
+  assert.deepEqual(names(contentOf(store.state, 'sessions')), ['Finished', 'Asks'])
+  assert.deepEqual(counts(contentOf(store.state, 'sessions')), ['2', '1'], 'with the sessions it started, at work itself or not')
+  assert.deepEqual(names(contentOf(store.state, 'bots')), ['Helper', 'Sweeper'], 'a bot without an open session too')
+  for (const key of ['a', 'b', 'd', 'folder:1', 'folder:2']) {
+    store.toggleFavourite(key)
+  }
+  assert.deepEqual(names(contentOf(store.state, 'favourites')), ['Finished', 'Helper', 'Sweeper'])
+  assert.deepEqual(counts(contentOf(store.state, 'favourites')), ['1', '2'], 'a bot counts all its sessions')
 })
 
 test('an empty list says why, and only claims what the loaded issues show', async () => {
