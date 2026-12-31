@@ -21,9 +21,10 @@
       letter-spacing: -0.017em;
       white-space: nowrap;
       line-height: .96;
+      margin-bottom: 54px;
     }
     .radar { width: .80em; color: #3380d8; margin-left: .015em; vertical-align: -.035em; }
-    ul { list-style: none; padding: 0; margin: 54px 0 0 6px; display: grid; gap: 22px; }
+    ul { list-style: none; padding: 0; margin-left: 6px; display: grid; gap: 22px; }
     /* Each icon is centred on the first line of its text. */
     li {
       display: flex;
@@ -33,6 +34,7 @@
       line-height: 38px;
     }
     .mark { flex: none; display: block; width: 38px; height: 38px; }
+    /* Orca's own bot picture, under assets/orca/LICENSE. */
     .bot { border-radius: 9px; }
     /* The mark of a session whose workspace has more tabs, as the panel draws it. */
     .tabs { position: relative; color: #d97757; }
@@ -67,7 +69,7 @@
     </defs>
     <!-- The lower lanes enter from the right and bend beneath the title. -->
     <use href="#lanes" y="76" transform="translate(1670 0) scale(-1 1)"/>
-    <!-- Mirror the lanes with the upper bend at x=600, just past the T. -->
+    <!-- Mirror the lanes with the upper bend at x=600, just past the title. -->
     <use href="#lanes" transform="translate(-558 866) scale(1 -1)"/>
   </svg>
   <header>
