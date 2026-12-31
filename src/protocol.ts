@@ -50,7 +50,7 @@ export type AgentSession = {
   chat: boolean
   working: boolean
   waiting?: boolean
-  /** Whether it finished or asked something the person has not opened yet. */
+  /** Whether it finished or asked something the person has not opened yet; never while it works. */
   unread?: true
   /** Missing in lists cached before subagents were tracked. */
   subagents?: AgentSession[]
@@ -74,7 +74,7 @@ export type OpenSession = {
   title: string
   agent: string | null
   state: 'working' | 'waiting' | 'idle'
-  /** Whether it finished or asked something the person has not opened yet. */
+  /** Whether it finished or asked something the person has not opened yet; never while it works. */
   unread?: true
   /** The sessions it started that still work or wait for the person. */
   subagents: AgentSession[]

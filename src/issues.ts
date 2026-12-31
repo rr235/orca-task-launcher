@@ -27,7 +27,7 @@ type AgentRow = {
   taskTitle?: string | null
   displayName?: string | null
   prompt?: string | null
-  /** Orca's own mark on the session: `unread` from when its turn ends or it asks something until the person opens it. */
+  /** Orca's own mark on the session: `unread` from when its turn ends or it asks something until the person opens it. It can stay on through the next turn. */
   activity?: { unread?: boolean }
 }
 type PsRow = {
@@ -109,7 +109,7 @@ function agentSessions(agents: AgentRow[], worktree: string): AgentSession[] {
         const waiting = a.state === 'blocked' || a.state === 'waiting'
         const subagents = sessionsUnder(a.paneKey)
         return parent === null || working || waiting
-          ? [{ key: a.paneKey, title: titleOf(a, worktree), agent: a.agentType ?? null, chat: a.paneKey.startsWith(CHAT_PANE), working, ...(waiting ? { waiting } : {}), ...(a.activity?.unread ? { unread: true as const } : {}), subagents }]
+          ? [{ key: a.paneKey, title: titleOf(a, worktree), agent: a.agentType ?? null, chat: a.paneKey.startsWith(CHAT_PANE), working, ...(waiting ? { waiting } : {}), ...(a.activity?.unread && !working ? { unread: true as const } : {}), subagents }]
           : subagents
       })
   return sessionsUnder(null)

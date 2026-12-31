@@ -424,14 +424,14 @@ test('every agent icon ships with the plugin, and other agents have none', () =>
   assert.equal(agentIcon(null), null)
 })
 
-test('sessions and bots are unread as Orca marks them, and an Orca that does not say marks none', () => {
-  const agent = (paneKey: string, activity?: object) => ({ paneKey, state: 'done', conversationName: paneKey, activity })
+test('sessions and bots are unread as Orca marks them, but not at work, and an Orca that does not say marks none', () => {
+  const agent = (paneKey: string, activity?: object, state = 'done') => ({ paneKey, state, conversationName: paneKey, activity })
   const ps = JSON.stringify({ result: { worktrees: [
-    { worktreeId: 'w', repo: 'Web', unread: false, agents: [agent('t1:a', { unread: true }), agent('t2:b', { unread: false }), agent('t3:c')] },
+    { worktreeId: 'w', repo: 'Web', unread: false, agents: [agent('t1:a', { unread: true }), agent('t2:b', { unread: false }), agent('t3:c'), agent('t4:d', { unread: true }, 'working'), agent('t5:e', { unread: true }, 'blocked')] },
     { worktreeId: 'folder:1', repo: 'Bots', displayName: 'Helper', botHome: true, unread: true, agents: [] },
     { worktreeId: 'folder:2', repo: 'Bots', displayName: 'Sweeper', botHome: true, agents: [] }
   ] } })
-  assert.deepEqual(openSessions(ps).map((s) => [s.key, s.unread]), [['t1:a', true], ['t2:b', undefined], ['t3:c', undefined]])
+  assert.deepEqual(openSessions(ps).map((s) => [s.key, s.unread]), [['t1:a', true], ['t2:b', undefined], ['t3:c', undefined], ['t4:d', undefined], ['t5:e', true]])
   assert.deepEqual(botsOf(ps).map((bot) => [bot.name, bot.unread]), [['Helper', true], ['Sweeper', undefined]])
 })
 
