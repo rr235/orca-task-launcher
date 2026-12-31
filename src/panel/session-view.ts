@@ -83,8 +83,8 @@ function favouriteOf(state: State, key: string): Favourite | [] {
     return []
   }
   const own = botSessions(state, key)
-  // Of several sessions, the one that needs the person comes first, then one at work.
-  const main = own.find((one) => one.state === 'waiting') ?? own.find((one) => one.state === 'working') ?? own[0]
+  // Of several sessions, the first one the count is of comes first, then one at work, then an unread one.
+  const main = own.find((one) => needsOf(one) > 0) ?? own.find((one) => one.state === 'working') ?? own.find((one) => one.unread) ?? own[0]
   return { key, worktreeId: key, session: main?.key ?? '', image: botImage(state, key), title: bot.name, hint: `Open ${bot.name}`, state: main?.state ?? 'idle', needs: own.reduce((sum, one) => sum + needsOf(one), 0), unread: main ? own.some((one) => one.unread) : bot.unread, closed: !main }
 }
 

@@ -139,6 +139,11 @@ test('a session the person has not opened is bold, and one that needs them has a
   }
   assert.deepEqual(names(contentOf(store.state, 'favourites')), ['Finished', 'Helper', 'Sweeper'])
   assert.deepEqual(counts(contentOf(store.state, 'favourites')), ['1', '2'], 'a bot counts all its sessions')
+  const opens = () => /data-value="folder:1" data-part="([^"]*)"/.exec(contentOf(store.state, 'favourites'))?.[1]
+  store.update({ sessions: [openSession('g', inBot), openSession('h', { ...inBot, unread: true })] })
+  assert.equal(opens(), 'h', 'a bot opens its unread session')
+  store.update({ sessions: [openSession('g', { ...inBot, unread: true }), openSession('h', { ...inBot, subagents: [asks] })] })
+  assert.equal(opens(), 'h', 'and before it, the one its count is of')
 })
 
 test('an empty list says why, and only claims what the loaded issues show', async () => {
